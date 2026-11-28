@@ -8,6 +8,8 @@ import {
   type RenderedContract,
   type TemplateVarsInput,
   type UnresolvedClauseRef,
+  type StaleEdit,
+  type ClauseOverrides,
 } from "@/domain/templates";
 import type { ContractType, UnitType } from "@/domain/types";
 import { contractFileName } from "@/domain/contract-file-name";
@@ -174,9 +176,13 @@ export function varsInput(
 export function renderWithChecked(
   tpl: ContractTemplate,
   input: TemplateVarsInput,
-  overrides: { enabled?: Record<string, boolean>; text?: Record<string, string> },
+  overrides: ClauseOverrides,
   custom: { key: string; text: string }[],
-): { rendered: RenderedContract; unresolvedRefs: UnresolvedClauseRef[] } {
+): {
+  rendered: RenderedContract;
+  unresolvedRefs: UnresolvedClauseRef[];
+  staleEdits: StaleEdit[];
+} {
   return renderContractChecked(
     tpl,
     buildTemplateVars(input),
@@ -188,7 +194,7 @@ export function renderWithChecked(
 export function renderWith(
   tpl: ContractTemplate,
   input: TemplateVarsInput,
-  overrides: { enabled?: Record<string, boolean>; text?: Record<string, string> },
+  overrides: ClauseOverrides,
   custom: { key: string; text: string }[],
 ): RenderedContract {
   return renderWithChecked(tpl, input, overrides, custom).rendered;
@@ -242,10 +248,7 @@ export async function loadPrintableContract(db: DB, id: string): Promise<Printab
       },
       parties,
     ),
-    (c.clause_overrides ?? {}) as {
-      enabled?: Record<string, boolean>;
-      text?: Record<string, string>;
-    },
+    (c.clause_overrides ?? {}) as ClauseOverrides,
     (c.custom_clauses ?? []) as { key: string; text: string }[],
   );
   const saved = c.rendered_clauses as unknown as RenderedContract | null;
