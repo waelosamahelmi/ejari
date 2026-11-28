@@ -334,6 +334,12 @@ export interface ClauseOverrides {
   enabled?: Record<string, boolean>;
   /** Per-contract text overrides (key → body). */
   text?: Record<string, string>;
+  /**
+   * Per-contract final wording (key → text actually printed). Keys are clause keys, "preamble" and
+   * "closing". `base` is the generated wording the edit started from; when the contract data later
+   * changes that wording, the edit is reported as stale instead of silently printing old values.
+   */
+  final?: Record<string, { text: string; base: string }>;
 }
 
 export interface CustomClause {
@@ -449,13 +455,25 @@ function trackedRefs(
   });
 }
 
+/** A hand-edited text whose generated base wording has since changed. `number` is null for the preamble and closing. */
+export interface StaleEdit {
+  key: string;
+  number: number | null;
+}
+
+const normalizeEdit = (text: string) =>
+  text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
 /** Renders a full contract and lists clause references that point at a clause the contract does not contain. */
 export function renderContractChecked(
   tpl: ContractTemplate,
   vars: Vars,
   overrides: ClauseOverrides = {},
   custom: readonly CustomClause[] = [],
-): { rendered: RenderedContract; unresolvedRefs: UnresolvedClauseRef[] } {
+): { rendered: RenderedContract; unresolvedRefs: UnresolvedClauseRef[]; staleEdits: StaleEdit[] } {
   const included: { key: string; body: string; custom?: boolean }[] = [
     ...includedClauses(tpl, vars, overrides).map((c) => ({
       key: c.key,
@@ -487,7 +505,30 @@ export function renderContractChecked(
     closing: lines(renderText(tpl.closing ?? "", vars, trackedRefs(refs, null, unresolvedRefs))),
     closingParts: lineParts(tpl.closing ?? "", vars, refs),
   };
-  return { rendered, unresolvedRefs };
+  const staleEdits: StaleEdit[] = [];
+  const finalText = (key: string) => {
+    const f = overrides.final?.[key];
+    return f && f.text.trim() ? f : undefined;
+  };
+  for (const clause of rendered.clauses) {
+    const f = clause.custom ? undefined : finalText(clause.key);
+    if (!f) continue;
+    if (f.base.replace(/\s+/g, " ").trim() !== clause.text)
+      staleEdits.push({ key: clause.key, number: clause.number });
+    clause.text = f.text.replace(/\s+/g, " ").trim();
+    clause.parts = [{ text: clause.text }];
+  }
+  for (const key of ["preamble", "closing"] as const) {
+    const f = finalText(key);
+    if (!f) continue;
+    if (normalizeEdit(f.base).join("\n") !== rendered[key].join("\n"))
+      staleEdits.push({ key, number: null });
+    rendered[key] = normalizeEdit(f.text);
+    rendered[key === "preamble" ? "preambleParts" : "closingParts"] = rendered[key].map((text) => [
+      { text },
+    ]);
+  }
+  return { rendered, unresolvedRefs, staleEdits };
 }
 
 /** Renders a full contract: auto-numbered clauses with resolved clause references. */
