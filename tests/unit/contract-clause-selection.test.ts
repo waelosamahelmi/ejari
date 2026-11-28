@@ -161,6 +161,23 @@ describe("per-contract final wording", () => {
       { key: "preamble", number: null },
     ]);
   });
+  it("blocks an edit on text that contains the contract number", () => {
+    const t3: ContractTemplate = {
+      ...t2,
+      closing: "رقم العقد {{contract_no}}",
+      clauses: [{ key: "rent", position: 1, body: "العقد {{contract_no}} الإيجار {{rent}}." }],
+    };
+    const v = { rent: "500", contract_no: "—" };
+    const r = renderContractChecked(t3, v, {
+      final: {
+        rent: { text: "العقد — الإيجار 500 معدل.", base: "العقد — الإيجار 500." },
+        closing: { text: "خاتمة", base: "رقم العقد —" },
+      },
+    });
+    expect(r.staleEdits.map((e) => e.key)).toEqual(["rent", "closing"]);
+    // unedited clauses with the number stay allowed
+    expect(renderContractChecked(t3, v, {}).staleEdits).toEqual([]);
+  });
   it("ignores an emptied edit and an edit on an omitted clause", () => {
     const r = renderContractChecked(t2, vars, {
       enabled: { rent: false },
