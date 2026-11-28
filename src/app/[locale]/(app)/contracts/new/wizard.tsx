@@ -1014,7 +1014,9 @@ export function ContractWizard({
                               onBlur={() => setEditingClause(null)}
                             />
                           ) : (
-                            <p className="text-[15px] leading-7">{r?.text ?? c.body}</p>
+                            <p className={cn("text-[15px] leading-7", !r && "text-label-2 line-through")}>
+                              {r?.text ?? c.body.replace(/\{\{[^}]*\}\}/g, "…")}
+                            </p>
                           )}
                           <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[13px]">
                             {c.optional && (
