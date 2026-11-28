@@ -456,6 +456,9 @@ function trackedRefs(
 }
 
 /** A hand-edited text whose generated base wording has since changed. `number` is null for the preamble and closing. */
+/** The contract number is only assigned at activation, so text that contains it can't be frozen from a hand edit. */
+const CONTRACT_NO_RE = /\{\{\s*contract_no\s*\}\}/;
+
 export interface StaleEdit {
   key: string;
   number: number | null;
@@ -513,7 +516,8 @@ export function renderContractChecked(
   for (const clause of rendered.clauses) {
     const f = clause.custom ? undefined : finalText(clause.key);
     if (!f) continue;
-    if (f.base.replace(/\s+/g, " ").trim() !== clause.text)
+    const src = included.find((c) => c.key === clause.key)?.body ?? "";
+    if (f.base.replace(/\s+/g, " ").trim() !== clause.text || CONTRACT_NO_RE.test(src))
       staleEdits.push({ key: clause.key, number: clause.number });
     clause.text = f.text.replace(/\s+/g, " ").trim();
     clause.parts = [{ text: clause.text }];
@@ -521,7 +525,10 @@ export function renderContractChecked(
   for (const key of ["preamble", "closing"] as const) {
     const f = finalText(key);
     if (!f) continue;
-    if (normalizeEdit(f.base).join("\n") !== rendered[key].join("\n"))
+    if (
+      normalizeEdit(f.base).join("\n") !== rendered[key].join("\n") ||
+      CONTRACT_NO_RE.test(key === "preamble" ? tpl.preamble : (tpl.closing ?? ""))
+    )
       staleEdits.push({ key, number: null });
     rendered[key] = normalizeEdit(f.text);
     rendered[key === "preamble" ? "preambleParts" : "closingParts"] = rendered[key].map((text) => [
