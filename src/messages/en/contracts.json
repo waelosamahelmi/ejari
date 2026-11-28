@@ -136,7 +136,7 @@
       "tenant_civil_id_checksum": "The tenant's civil ID check digit doesn't match.",
       "overlap": "A unit is already leased for these dates — the contract can't be activated.",
       "unresolved_clause_ref": "A clause refers to a removed clause: restore it or edit the text before activating.",
-      "edited_text_stale": "Hand-edited text no longer matches the current contract data: {items}. Edit it again or restore the original text before activating."
+      "edited_text_stale": "Hand-edited text no longer matches the current contract data or contains the contract number, which is only assigned at activation: {items}. Edit it again or restore the original text before activating."
     },
     "finish": {
       "title": "Ready",
