@@ -258,6 +258,17 @@ export function ContractWizard({
   }, [tenants, tenantQuery]);
 
   const hasUnresolvedRefs = !!preview?.warnings.includes("unresolved_clause_ref");
+  const hasStaleEdits = !!preview?.warnings.includes("edited_text_stale");
+  const staleItems =
+    preview?.staleEdits
+      .map((e) =>
+        e.key === "preamble"
+          ? t("clauses.preamble")
+          : e.key === "closing"
+            ? t("clauses.closing")
+            : t("clauses.clauseItem", { number: e.number ?? 0 }),
+      )
+      .join("، ") ?? "";
 
   const canNext = (() => {
     switch (STEPS[step]) {
@@ -368,6 +379,67 @@ export function ContractWizard({
       </span>
     </button>
   );
+
+  /** Title/preamble and closing are edited as final text for this contract only. */
+  const docEditor = (key: "preamble" | "closing", lines: string[]) => {
+    const f = overrides.final?.[key];
+    const shown = f?.text ?? lines.join("\n");
+    return (
+      <div className="bg-paper rounded-[20px] px-4 py-3.5 shadow-[var(--sh-card)]">
+        <p className="mb-1.5 text-[14px] font-semibold">
+          {t(key === "preamble" ? "clauses.preambleEdit" : "clauses.closingEdit")}
+        </p>
+        {editingClause === key ? (
+          <Textarea
+            autoFocus
+            rows={key === "preamble" ? 8 : 4}
+            value={shown}
+            onChange={(e) =>
+              set("clauseOverrides", {
+                ...overrides,
+                final: {
+                  ...(overrides.final ?? {}),
+                  [key]: { text: e.target.value, base: f?.base ?? lines.join("\n") },
+                },
+              })
+            }
+            onBlur={() => setEditingClause(null)}
+          />
+        ) : (
+          <p className="text-[15px] leading-7 whitespace-pre-line">{shown || "—"}</p>
+        )}
+        <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[13px]">
+          {f && <span className="text-orange-text">{t("clauses.edited")}</span>}
+          {f && <span className="text-label-2">{t("clauses.editedFixed")}</span>}
+          <button
+            type="button"
+            className="text-link flex items-center gap-1"
+            onClick={() => setEditingClause(key)}
+          >
+            <Pencil className="size-3.5" />
+            {t("clauses.edit")}
+          </button>
+          {f && (
+            <button
+              type="button"
+              className="text-link flex items-center gap-1"
+              onClick={() =>
+                set("clauseOverrides", {
+                  ...overrides,
+                  final: Object.fromEntries(
+                    Object.entries(overrides.final ?? {}).filter(([k]) => k !== key),
+                  ),
+                })
+              }
+            >
+              <RotateCcw className="size-3.5" />
+              {t("clauses.reset")}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const stepBody = () => {
     switch (STEPS[step]) {
@@ -895,6 +967,7 @@ export function ContractWizard({
         return (
           <div className="space-y-4">
             <p className="text-label-2 text-[14px]">{t("clauses.hint")}</p>
+            {preview && docEditor("preamble", preview.rendered.preamble)}
             {!preview ? (
               <Skeleton className="h-64" />
             ) : (
@@ -912,7 +985,8 @@ export function ContractWizard({
                         (overrides.text?.[o.key] ?? o.body).includes(`{{clause_ref:${c.key}}}`),
                     )
                     .map((o) => renderedByKey.get(o.key)!.number);
-                  const edited = overrides.text?.[c.key] !== undefined;
+                  const finalEdit = overrides.final?.[c.key];
+                  const edited = overrides.text?.[c.key] !== undefined || finalEdit !== undefined;
                   return (
                     <li key={c.key} className={cn("px-4 py-3.5", !enabled && "opacity-50")}>
                       <div className="flex items-start gap-3">
@@ -923,12 +997,18 @@ export function ContractWizard({
                           {editingClause === c.key ? (
                             <Textarea
                               autoFocus
-                              rows={4}
-                              value={overrides.text?.[c.key] ?? c.body}
+                              rows={5}
+                              value={finalEdit?.text ?? r?.text ?? ""}
                               onChange={(e) =>
                                 set("clauseOverrides", {
                                   ...overrides,
-                                  text: { ...(overrides.text ?? {}), [c.key]: e.target.value },
+                                  final: {
+                                    ...(overrides.final ?? {}),
+                                    [c.key]: {
+                                      text: e.target.value,
+                                      base: finalEdit?.base ?? r?.text ?? "",
+                                    },
+                                  },
                                 })
                               }
                               onBlur={() => setEditingClause(null)}
@@ -951,14 +1031,16 @@ export function ContractWizard({
                             {edited && (
                               <span className="text-orange-text">{t("clauses.edited")}</span>
                             )}
-                            <button
-                              type="button"
-                              className="text-link flex items-center gap-1"
-                              onClick={() => setEditingClause(c.key)}
-                            >
-                              <Pencil className="size-3.5" />
-                              {t("clauses.edit")}
-                            </button>
+                            {r && (
+                              <button
+                                type="button"
+                                className="text-link flex items-center gap-1"
+                                onClick={() => setEditingClause(c.key)}
+                              >
+                                <Pencil className="size-3.5" />
+                                {t("clauses.edit")}
+                              </button>
+                            )}
                             {edited && (
                               <button
                                 type="button"
@@ -969,7 +1051,12 @@ export function ContractWizard({
                                       ([k]) => k !== c.key,
                                     ),
                                   );
-                                  set("clauseOverrides", { ...overrides, text });
+                                  const final = Object.fromEntries(
+                                    Object.entries(overrides.final ?? {}).filter(
+                                      ([k]) => k !== c.key,
+                                    ),
+                                  );
+                                  set("clauseOverrides", { ...overrides, text, final });
                                 }}
                               >
                                 <RotateCcw className="size-3.5" />
@@ -1062,6 +1149,7 @@ export function ContractWizard({
                 ))}
               </ol>
             )}
+            {preview && docEditor("closing", preview.rendered.closing)}
             <Button
               variant="secondary"
               onClick={() =>
@@ -1117,7 +1205,7 @@ export function ContractWizard({
                         <AlertTriangle
                           className={cn(
                             "mt-0.5 size-4 shrink-0",
-                            w === "overlap" || w === "unresolved_clause_ref"
+                            w === "overlap" || w === "unresolved_clause_ref" || w === "edited_text_stale"
                               ? "text-red-text"
                               : "text-orange-text",
                           )}
@@ -1126,7 +1214,9 @@ export function ContractWizard({
                           ? t("clauses.unresolvedRefs", {
                               numbers: preview.unresolvedClauseNumbers.join("، "),
                             })
-                          : t(`warnings.${w}` as "warnings.overlap")}
+                          : w === "edited_text_stale"
+                            ? t("warnings.edited_text_stale", { items: staleItems })
+                            : t(`warnings.${w}` as "warnings.overlap")}
                       </li>
                     ))}
                   </ul>
@@ -1244,6 +1334,11 @@ export function ContractWizard({
                       })}
                     </p>
                   )}
+                  {hasStaleEdits && (
+                    <p className="bg-red/10 text-red-text rounded-[14px] px-4 py-3 text-[14px]">
+                      {t("warnings.edited_text_stale", { items: staleItems })}
+                    </p>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Button
                       size="lg"
@@ -1260,7 +1355,9 @@ export function ContractWizard({
                       size="lg"
                       loading={pending}
                       onClick={activate}
-                      disabled={preview?.warnings.includes("overlap") || hasUnresolvedRefs}
+                      disabled={
+                        preview?.warnings.includes("overlap") || hasUnresolvedRefs || hasStaleEdits
+                      }
                     >
                       {t("finish.activate")}
                     </Button>
@@ -1356,4 +1453,4 @@ export function ContractWizard({
       />
     </>
   );
-}
+                    }
