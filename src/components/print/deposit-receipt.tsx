@@ -98,14 +98,14 @@ export async function DepositReceiptDocument({
         <table className="print-table num ms-auto w-40 text-center text-[11pt]">
           <thead>
             <tr>
-              <th>دينار / KWD</th>
               <th>فلس / Fils</th>
+              <th>دينار / KWD</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td className="font-bold">{dinars.toLocaleString("en")}</td>
               <td className="font-bold">{String(fils).padStart(3, "0")}</td>
+              <td className="font-bold">{dinars.toLocaleString("en")}</td>
             </tr>
           </tbody>
         </table>
