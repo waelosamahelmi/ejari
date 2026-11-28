@@ -112,7 +112,14 @@
       "addCustom": "Add special clause",
       "customPlaceholder": "Clause text…",
       "moveUp": "Move up",
-      "moveDown": "Move down"
+      "moveDown": "Move down",
+      "preamble": "Preamble",
+      "closing": "Closing",
+      "preambleEdit": "Title and preamble",
+      "closingEdit": "Closing",
+      "clauseItem": "Clause {number}",
+      "docHint": "Edit the title, preamble and closing for this contract only. Edited text prints exactly as written.",
+      "editedFixed": "Edited text is fixed: if you change rent, dates or names afterwards, you'll be asked to review it before activating."
     },
     "review": {
       "preview": "Contract preview",
@@ -128,7 +135,8 @@
       "free_months_mismatch": "Free months don't match the first collection date.",
       "tenant_civil_id_checksum": "The tenant's civil ID check digit doesn't match.",
       "overlap": "A unit is already leased for these dates — the contract can't be activated.",
-      "unresolved_clause_ref": "A clause refers to a removed clause: restore it or edit the text before activating."
+      "unresolved_clause_ref": "A clause refers to a removed clause: restore it or edit the text before activating.",
+      "edited_text_stale": "Hand-edited text no longer matches the current contract data: {items}. Edit it again or restore the original text before activating."
     },
     "finish": {
       "title": "Ready",
@@ -177,6 +185,7 @@
     }
   },
   "actions": {
+    "depositReceipt": "Print security deposit receipt",
     "print": "Print",
     "word": "Download editable Word file",
     "recordPayment": "Record payment",
