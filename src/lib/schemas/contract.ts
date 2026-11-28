@@ -58,7 +58,21 @@ export const contractDraftSchema = z
       .object({
         enabled: z.record(z.string(), z.boolean()).optional(),
         text: z.record(z.string(), z.string()).optional(),
+        final: z
+          .record(z.string(), z.object({ text: z.string().max(8000), base: z.string().max(8000) }))
+          .optional(),
       })
+      // An emptied edit is not a wording: drop it so the generated text applies again.
+      .transform((o) =>
+        o.final
+          ? {
+              ...o,
+              final: Object.fromEntries(
+                Object.entries(o.final).filter(([, f]) => f.text.trim().length > 0),
+              ),
+            }
+          : o,
+      )
       .default({}),
     customClauses: z.array(customClauseSchema).default([]),
     templateId: z.string().uuid().nullable().optional(),

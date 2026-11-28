@@ -42,7 +42,7 @@ import { generateSchedule, rentForPeriod } from "@/domain/schedule";
 import { allocateFIFO } from "@/domain/allocation";
 import { arrearsAsOf } from "@/domain/ledger";
 import { validateCivilId } from "@/domain/validation";
-import type { RenderedContract } from "@/domain/templates";
+import type { ClauseOverrides, RenderedContract } from "@/domain/templates";
 import type { ContractStatus } from "@/domain/types";
 import { formatDate } from "@/domain/dates";
 import { notifyEvent } from "@/server/notify/events";
@@ -222,6 +222,8 @@ export interface ContractPreview {
   warnings: string[];
   /** Numbers of clauses that refer to a clause this contract does not contain. */
   unresolvedClauseNumbers: number[];
+  /** Hand-edited texts whose generated wording changed since the edit (number null = preamble/closing). */
+  staleEdits: { key: string; number: number | null }[];
   dayName: string;
 }
 
@@ -240,7 +242,7 @@ export async function previewContract(
       loadParties(db, d),
     ]);
     const endDate = contractEndDate(d.startDate, d.termMonths);
-    const { rendered, unresolvedRefs } = renderWithChecked(
+    const { rendered, unresolvedRefs, staleEdits } = renderWithChecked(
       tpl,
       varsInput(
         {
@@ -296,6 +298,7 @@ export async function previewContract(
     });
     if (overlaps.length) warnings.push("overlap");
     if (unresolvedRefs.length) warnings.push("unresolved_clause_ref");
+    if (staleEdits.length) warnings.push("edited_text_stale");
     const unresolvedClauseNumbers = [
       ...new Set(unresolvedRefs.flatMap((u) => (u.number === null ? [] : [u.number]))),
     ];
@@ -305,6 +308,7 @@ export async function previewContract(
       schedule,
       warnings,
       unresolvedClauseNumbers,
+      staleEdits,
       dayName: dayNameAr(d.contractDate),
     };
   });
@@ -329,7 +333,7 @@ async function renderFor(
     propertyId: c.property_id,
     unitIds: (c.contract_units ?? []).map((u) => u.unit_id),
   });
-  const { rendered, unresolvedRefs } = renderWithChecked(
+  const { rendered, unresolvedRefs, staleEdits } = renderWithChecked(
     tpl,
     varsInput(
       {
@@ -354,16 +358,14 @@ async function renderFor(
       },
       parties,
     ),
-    (c.clause_overrides ?? {}) as {
-      enabled?: Record<string, boolean>;
-      text?: Record<string, string>;
-    },
+    (c.clause_overrides ?? {}) as ClauseOverrides,
     (c.custom_clauses ?? []) as { key: string; text: string }[],
   );
   return {
     contract: c,
     rendered,
     unresolvedRefs,
+    staleEdits,
     templateId: tpl.id,
     templateVersion: tpl.version,
   };
@@ -384,6 +386,7 @@ export async function activateContract(id: string) {
     // Checked before a number is allocated, so a blocked activation never uses up a gapless number.
     const check = await renderFor(db, id, "—");
     if (check.unresolvedRefs.length) throw new ActionError("unresolved_clause_ref");
+    if (check.staleEdits.length) throw new ActionError("edited_text_stale");
     const year = Number(c.contract_date.slice(0, 4));
     const key = c.type === "residential" ? "contract_residential" : "contract_investment";
     const { data: seq, error: seqErr } = await db.rpc("next_number", {

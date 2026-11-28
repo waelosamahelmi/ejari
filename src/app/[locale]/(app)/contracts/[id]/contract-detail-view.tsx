@@ -13,6 +13,7 @@ import {
   Flag,
   PlusCircle,
   Printer,
+  ReceiptText,
   RefreshCw,
   TrendingUp,
   Upload,
@@ -291,6 +292,19 @@ export function ContractDetailView({
         back={{ href: "/contracts", label: t("title") }}
         actions={
           <div className="flex gap-2">
+            {c.securityDepositFils > 0 && (
+              <Button
+                asChild
+                variant="secondary"
+                size="icon"
+                aria-label={t("actions.depositReceipt")}
+                title={t("actions.depositReceipt")}
+              >
+                <a href={`/print/deposit-receipt/${c.id}?lang=ar`} target="_blank" rel="noreferrer">
+                  <ReceiptText />
+                </a>
+              </Button>
+            )}
             <Button asChild variant="secondary" size="icon" aria-label={t("actions.word")}>
               <a href={`/api/export/contract/${c.id}`} download>
                 <FileText />

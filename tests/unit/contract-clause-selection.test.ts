@@ -122,3 +122,93 @@ describe("contract file name", () => {
     ).toBe("عقد - برج الزهراء - شقة 5 - C 1");
   });
 });
+
+describe("per-contract final wording", () => {
+  const vars = { rent: "500" };
+  const t2: ContractTemplate = {
+    ...tpl,
+    preamble: "عنوان\nمقدمة {{rent}}",
+    closing: "خاتمة",
+    clauses: [{ key: "rent", position: 1, body: "الإيجار {{rent}} دينار." }],
+  };
+  it("prints the edited text and leaves the template untouched", () => {
+    const r = renderContractChecked(t2, vars, {
+      final: {
+        rent: { text: "الإيجار 500 دينار شهريًا.", base: "الإيجار 500 دينار." },
+        preamble: { text: "عنوان معدل\nمقدمة جديدة", base: "عنوان\nمقدمة 500" },
+        closing: { text: "خاتمة معدلة", base: "خاتمة" },
+      },
+    });
+    expect(r.staleEdits).toEqual([]);
+    expect(r.rendered.clauses[0]!.text).toBe("الإيجار 500 دينار شهريًا.");
+    expect(r.rendered.preamble).toEqual(["عنوان معدل", "مقدمة جديدة"]);
+    expect(r.rendered.closing).toEqual(["خاتمة معدلة"]);
+    expect(t2.clauses[0]!.body).toBe("الإيجار {{rent}} دينار.");
+  });
+  it("reports an edit as stale when the generated wording changed afterwards", () => {
+    const r = renderContractChecked(
+      t2,
+      { rent: "600" },
+      {
+        final: {
+          rent: { text: "الإيجار 500 دينار شهريًا.", base: "الإيجار 500 دينار." },
+          preamble: { text: "عنوان\nمقدمة 500", base: "عنوان\nمقدمة 500" },
+        },
+      },
+    );
+    expect(r.staleEdits).toEqual([
+      { key: "rent", number: 1 },
+      { key: "preamble", number: null },
+    ]);
+  });
+  it("ignores an emptied edit and an edit on an omitted clause", () => {
+    const r = renderContractChecked(t2, vars, {
+      enabled: { rent: false },
+      final: { rent: { text: "x", base: "y" }, closing: { text: "  ", base: "خاتمة" } },
+    });
+    expect(r.rendered.clauses).toEqual([]);
+    expect(r.rendered.closing).toEqual(["خاتمة"]);
+    expect(r.staleEdits).toEqual([]);
+  });
+});
+
+import { contractDraftSchema } from "@/lib/schemas/contract";
+describe("draft clause override persistence", () => {
+  const base = {
+    type: "residential",
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    propertyId: "00000000-0000-4000-8000-000000000002",
+    unitIds: ["00000000-0000-4000-8000-000000000003"],
+    contractDate: "2026-11-28",
+    startDate: "2026-12-01",
+    firstCollectionDate: "2026-12-01",
+    termMonths: 12,
+    autoRenew: false,
+    monthlyRentFils: 500000,
+    purpose: "سكن",
+    utilitiesParty: "owner",
+    electricityFixedFils: 0,
+    freeMonths: 0,
+    freeMonthsPenaltyWindowMonths: 12,
+    noticePeriodMonths: 2,
+    securityDepositFils: 0,
+  };
+  it("keeps final wording, drops emptied edits and accepts old drafts without it", () => {
+    const d = contractDraftSchema.parse({
+      ...base,
+      clauseOverrides: { final: { a: { text: "x", base: "y" }, b: { text: "  ", base: "z" } } },
+    });
+    expect(Object.keys(d.clauseOverrides.final ?? {})).toEqual(["a"]);
+    const old = contractDraftSchema.parse({
+      ...base,
+      clauseOverrides: { enabled: { a: false }, text: { b: "t" } },
+    });
+    expect(old.clauseOverrides.enabled).toEqual({ a: false });
+    expect(old.clauseOverrides.text).toEqual({ b: "t" });
+  });
+  it("still honours old template-source text overrides", () => {
+    const r = renderContractChecked(tpl, {}, { text: { term: "نص قديم." } });
+    expect(r.rendered.clauses[0]!.text).toBe("نص قديم.");
+    expect(r.staleEdits).toEqual([]);
+  });
+});
