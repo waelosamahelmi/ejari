@@ -6,6 +6,7 @@ import { requireActionContext, ActionError } from "@/lib/auth";
 import { run } from "@/server/action";
 import {
   contractDraftSchema,
+  addDepositSchema,
   discountSchema,
   noticeSchema,
   renewSchema,
@@ -525,6 +526,29 @@ export async function reviseRent(
         .from("charges")
         .update({ waived_value_fils: rentAt(f.period) })
         .eq("id", f.id);
+    reval();
+  });
+}
+
+/** Add a security deposit to a live contract that was created without one. Records no payment. */
+export async function addSecurityDeposit(id: string, input: { depositFils: number }) {
+  return run(async () => {
+    await requireActionContext("manage_contracts");
+    const d = addDepositSchema.parse(input);
+    const db = await supabaseServer();
+    const { data: c } = await db
+      .from("contracts")
+      .select("status, security_deposit_fils")
+      .eq("id", id)
+      .single();
+    if (!c || !canPerform(c.status as ContractStatus, "add_deposit"))
+      throw new ActionError("invalid_transition");
+    if (c.security_deposit_fils > 0) throw new ActionError("invalid_transition");
+    const { error } = await db
+      .from("contracts")
+      .update({ security_deposit_fils: d.depositFils, deposit_status: "held" })
+      .eq("id", id);
+    if (error) throw error;
     reval();
   });
 }
