@@ -102,6 +102,9 @@ export const revisionSchema = z.object({
   monthlyRentFils: z.number().int().positive(),
   reason: optText(300),
 });
+export const addDepositSchema = z.object({
+  depositFils: z.number().int().positive(),
+});
 export const renewSchema = z.object({
   termMonths: z.number().int().min(1).max(600),
   monthlyRentFils: z.number().int().positive(),
