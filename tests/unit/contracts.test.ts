@@ -27,6 +27,10 @@ describe("lifecycle", () => {
     expect(c.canPerform("draft", "activate")).toBe(true);
     expect(c.canPerform("draft", "terminate")).toBe(false);
     expect(c.canPerform("active", "record_notice")).toBe(true);
+    expect(c.canPerform("active", "add_deposit")).toBe(true);
+    expect(c.canPerform("notice_given", "add_deposit")).toBe(true);
+    expect(c.canPerform("draft", "add_deposit")).toBe(false);
+    expect(c.canPerform("terminated", "add_deposit")).toBe(false);
     expect(c.canPerform("notice_given", "record_notice")).toBe(false);
     expect(c.allowedActions("ended")).toEqual([]);
     expect(c.isLive("notice_given")).toBe(true);
