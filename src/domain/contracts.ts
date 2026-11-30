@@ -37,12 +37,12 @@ export function formatSequenceNo(prefix: string, year: number, seq: number, widt
 // ---------------------------------------------------------------- lifecycle
 
 export type ContractAction =
-  "activate" | "record_notice" | "revise_rent" | "renew" | "terminate" | "end" | "edit";
+  "activate" | "record_notice" | "revise_rent" | "add_deposit" | "renew" | "terminate" | "end" | "edit";
 
 const TRANSITIONS: Record<ContractStatus, readonly ContractAction[]> = {
   draft: ["activate", "edit"],
-  active: ["record_notice", "revise_rent", "renew", "terminate", "end"],
-  notice_given: ["revise_rent", "renew", "terminate", "end"],
+  active: ["record_notice", "revise_rent", "add_deposit", "renew", "terminate", "end"],
+  notice_given: ["revise_rent", "add_deposit", "renew", "terminate", "end"],
   ended: [],
   terminated: [],
   renewed: [],
