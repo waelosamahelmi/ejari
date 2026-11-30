@@ -44,6 +44,7 @@ import {
   recordNotice,
   renewContract,
   reviseRent,
+  addSecurityDeposit,
   terminateContract,
   uploadSignedContract,
   type TerminationQuote,
@@ -116,7 +117,7 @@ export interface ContractDetail {
   suggestedPenaltyToday: number;
 }
 
-type SheetKind = "notice" | "revise" | "renew" | "terminate" | null;
+type SheetKind = "notice" | "revise" | "deposit" | "renew" | "terminate" | null;
 
 export function ContractDetailView({
   today,
@@ -170,6 +171,7 @@ export function ContractDetailView({
     setRevAmount(latest?.monthlyRentFils ?? c.baseRentFils ?? c.monthlyRentFils);
   }, [sheet, revFrom, c.revisions, c.monthlyRentFils, c.baseRentFils]);
 
+  const [depAmount, setDepAmount] = useState<number | null>(null);
   const [renTerm, setRenTerm] = useState(c.renewalTermMonths ?? c.termMonths);
   const [renRent, setRenRent] = useState<number | null>(c.monthlyRentFils);
   const [moveOut, setMoveOut] = useState(c.expectedMoveOut ?? today);
@@ -532,6 +534,18 @@ export function ContractDetailView({
                   chevron
                 />
               )}
+              {actions.includes("add_deposit") && c.securityDepositFils <= 0 && (
+                <ListRow
+                  leading={
+                    <IconTile tone="green">
+                      <ReceiptText />
+                    </IconTile>
+                  }
+                  title={t("actions.addDeposit")}
+                  onClick={() => setSheet("deposit")}
+                  chevron
+                />
+              )}
               {actions.includes("renew") && (
                 <ListRow
                   leading={
@@ -712,6 +726,37 @@ export function ContractDetailView({
           </Field>
           <Field label={t("revise.reason")} htmlFor="r-reason">
             <Input id="r-reason" value={revReason} onChange={(e) => setRevReason(e.target.value)} />
+          </Field>
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={sheet === "deposit"}
+        onOpenChange={(o) => !o && setSheet(null)}
+        title={t("addDeposit.title")}
+        footer={
+          <Button
+            block
+            size="lg"
+            loading={pending}
+            disabled={!depAmount}
+            onClick={() =>
+              exec(() => addSecurityDeposit(c.id, { depositFils: depAmount ?? 0 }), {
+                success: t("addDeposit.saved"),
+                onSuccess: () => {
+                  setSheet(null);
+                  router.refresh();
+                },
+              })
+            }
+          >
+            {tc("actions.save")}
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <Field label={t("addDeposit.amount")} htmlFor="d-amt">
+            <MoneyInput id="d-amt" value={depAmount} onChange={setDepAmount} size="lg" />
           </Field>
         </div>
       </Sheet>
