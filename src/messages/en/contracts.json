@@ -190,6 +190,7 @@
     "word": "Download editable Word file",
     "recordPayment": "Record payment",
     "notice": "Record notice",
+    "addDeposit": "Add security deposit",
     "revise": "Revise rent",
     "renew": "Renew",
     "terminate": "Terminate",
@@ -205,6 +206,11 @@
     "date": "Notice date",
     "moveOut": "Expected move-out",
     "saved": "Notice recorded"
+  },
+  "addDeposit": {
+    "title": "Add security deposit",
+    "amount": "Deposit amount",
+    "saved": "Deposit added. You can now print the deposit receipt."
   },
   "revise": {
     "title": "Revise rent",
