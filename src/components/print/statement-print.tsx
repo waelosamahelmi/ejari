@@ -105,6 +105,12 @@ export function StatementPrint({
           </tr>
         </tfoot>
       </table>
+      {s.hiddenSuperseded.length > 0 && (
+        <p className="mt-2 text-[9pt]">
+          * عقود قديمة أو مكررة بلا دفعات حلّ محلها عقد آخر (غير مدرجة):{" "}
+          {s.hiddenSuperseded.map((h) => `${h.contractNo} · ${h.unitLabels}`).join("، ")}
+        </p>
+      )}
       <div className="statement-signatures mt-8 grid grid-cols-2 gap-10 text-[10.5pt]">
         <div>
           {labels.recipient}:{" "}
