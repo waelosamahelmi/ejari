@@ -175,6 +175,20 @@ export function StatementEmbed({
       ) : (
         <Skeleton className="h-96" />
       )}
+      {s && s.hiddenSuperseded.length > 0 && (
+        <p
+          className="text-label-2 text-sm"
+          data-testid="hidden-superseded-note"
+        >
+          {locale === "ar"
+            ? `تم إخفاء ${s.hiddenSuperseded.length} عقد قديم أو مكرر (لا توجد عليه دفعات وحلّ محله عقد آخر): ${s.hiddenSuperseded
+                .map((h) => `${h.contractNo} · ${h.unitLabels}`)
+                .join("، ")}. لم يُحذف أي شيء.`
+            : `${s.hiddenSuperseded.length} old or duplicate contract(s) with no payments, replaced by another contract, are hidden: ${s.hiddenSuperseded
+                .map((h) => `${h.contractNo} · ${h.unitLabels}`)
+                .join(", ")}. Nothing was deleted.`}
+        </p>
+      )}
     </div>
   );
 }
