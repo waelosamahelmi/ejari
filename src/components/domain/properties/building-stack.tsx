@@ -6,6 +6,7 @@ import { cn, firstName } from "@/lib/utils";
 import { UNIT_STATUS_STYLE, PERIOD_STATUS_STYLE } from "@/lib/status";
 import { useMoney } from "@/components/shell/prefs-context";
 import type { PeriodStatus, UnitStatus } from "@/domain/types";
+import { compareUnits } from "@/domain/unit-sort";
 
 export interface StackTile {
   id: string;
@@ -99,7 +100,7 @@ export function BuildingStack({
             <div className="bg-paper-2 ring-separator flex flex-1 flex-wrap gap-2 rounded-[16px] p-2 ring-1">
               {groups
                 .get(k)!
-                .sort((a, b) => a.sortOrder - b.sortOrder)
+                .sort(compareUnits)
                 .map((u) => {
                   const disabled = mode === "select" ? (isDisabled?.(u) ?? null) : null;
                   const isSel = selected?.has(u.id);
