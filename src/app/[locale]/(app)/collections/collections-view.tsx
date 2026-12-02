@@ -41,6 +41,7 @@ import { useAction } from "@/hooks/use-action";
 import { bulkMarkPaid, closeMonth, reopenMonth } from "@/server/actions/payments";
 import { formatDate, formatPeriod } from "@/domain/dates";
 import type { MonthlyStatement, StatementRow } from "@/domain/reports";
+import { compareUnits } from "@/domain/unit-sort";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/domain/types";
 import { cn } from "@/lib/utils";
 import { usePwa } from "@/components/pwa/pwa-provider";
@@ -194,7 +195,11 @@ export function CollectionsView({
       header: t("columns.unit"),
       size: 110,
       cell: (c) => <span className="font-semibold">{c.row.original.unitLabels}</span>,
-      sortingFn: (a, b) => a.original.sortOrder - b.original.sortOrder,
+      sortingFn: (a, b) =>
+        compareUnits(
+          { label: a.original.unitLabels, sortOrder: a.original.sortOrder },
+          { label: b.original.unitLabels, sortOrder: b.original.sortOrder },
+        ),
     },
     {
       accessorKey: "tenantName",
