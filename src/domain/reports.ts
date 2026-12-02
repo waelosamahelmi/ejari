@@ -280,7 +280,17 @@ export interface MonthlyStatement {
   fromDate: ISODate;
   toDate: ISODate;
   rows: StatementRow[];
+  /** Old/duplicate contracts left out of `rows` (display only; nothing is deleted or voided). */
+  hiddenSuperseded: HiddenSupersededContract[];
   totals: StatementTotals;
+}
+
+export interface HiddenSupersededContract {
+  contractId: string;
+  contractNo: string;
+  unitLabels: string;
+  status: ContractStatus;
+  rentFils: Fils;
 }
 
 /** Splits this month's receipts of a contract into current / previous / next. */
@@ -345,8 +355,42 @@ export function monthlyStatement(
       : u.label;
   const covered = new Set<string>();
   const rows: StatementRow[] = [];
+  const hiddenSuperseded: HiddenSupersededContract[] = [];
+  // A closed contract (terminated / ended / renewed) that never received a payment and was
+  // replaced this month by another contract (same unit, or the same tenant on another unit, e.g.
+  // a unit swap) is an old or duplicate record: it must not show as an unpaid unit next to the
+  // contract that was actually collected. Display only; the contract and its charges are untouched.
+  const isSuperseded = (c: (typeof contracts)[number]) => {
+    if (isLive(c.status) || c.status === "draft") return false;
+    if (idx.ledger(c.id).payments.some((p) => !p.voided)) return false;
+    return contracts.some(
+      (o) =>
+        o.id !== c.id &&
+        o.status !== "draft" &&
+        coversPeriod(o, period) &&
+        (o.tenantId === c.tenantId || o.unitIds.some((u) => c.unitIds.includes(u))),
+    );
+  };
 
   for (const c of contracts) {
+    if (isSuperseded(c)) {
+      const l = idx.ledger(c.id);
+      hiddenSuperseded.push({
+        contractId: c.id,
+        contractNo: c.contractNo,
+        unitLabels: c.unitIds
+          .map((id) => idx.unitById.get(id))
+          .filter((u): u is RUnit => !!u)
+          .map(showLabel)
+          .join(", "),
+        status: c.status,
+        rentFils: sumBy(
+          l.charges.filter((ch) => !ch.voided && ch.period === period),
+          (ch) => ch.amountFils,
+        ),
+      });
+      continue;
+    }
     const cUnits = c.unitIds.map((id) => idx.unitById.get(id)).filter((u): u is RUnit => !!u);
     if (coversPeriod(c, period)) cUnits.forEach((u) => covered.add(u.id));
     const ledger = idx.ledger(c.id);
@@ -427,6 +471,7 @@ export function monthlyStatement(
     fromDate: periodStart(period),
     toDate: to,
     rows,
+    hiddenSuperseded,
     totals: {
       rentFils: sumBy(rows, (r) => r.rentFils),
       discountFils: sumBy(rows, (r) => r.discountFils),
