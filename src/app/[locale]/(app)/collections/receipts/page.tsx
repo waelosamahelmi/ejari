@@ -3,6 +3,7 @@ import { pageLocale, type LocaleParams } from "@/lib/i18n";
 import { supabaseServer } from "@/lib/supabase/server";
 import { loadOrgData } from "@/server/queries/dataset";
 import { isValidPeriod, periodOf, periodEnd, todayKuwait } from "@/domain/dates";
+import { compareUnitLabels } from "@/domain/unit-sort";
 import { ReceiptPreparation } from "./view";
 import { fetchAll } from "@/server/db";
 export default async function Page({
@@ -68,7 +69,20 @@ export default async function Page({
         .filter((b) => b.contract_id === c.id)
         .reduce((s, b) => s + (b.outstanding_fils ?? 0), 0),
     }))
-    .filter((c) => c.amountFils > 0);
+    .filter((c) => c.amountFils > 0)
+    .sort(
+      (a, b) =>
+        a.propertyName.localeCompare(b.propertyName, "ar") ||
+        compareUnitLabels(a.units, b.units),
+    );
+  const propName = (id: string) => data.properties.get(id)?.name ?? "";
+  const unitLabelsOf = (r: NonNullable<typeof receipts>[number]) =>
+    (r.snapshot as { unitLabels?: string } | null)?.unitLabels ?? "";
+  (receipts ?? []).sort(
+    (a, b) =>
+      propName(a.property_id).localeCompare(propName(b.property_id), "ar") ||
+      compareUnitLabels(unitLabelsOf(a), unitLabelsOf(b)),
+  );
   return (
     <ReceiptPreparation
       period={period}
