@@ -17,6 +17,7 @@ import {
   type Period,
 } from "./dates";
 import { unitTypeLabel } from "./templates";
+import { compareUnitLabels, compareUnits } from "./unit-sort";
 import { coversPeriod, isLive } from "./contracts";
 import {
   arrearsAsOf,
@@ -202,7 +203,7 @@ export class Index {
       push(this.unitsByProperty, u.propertyId, u);
       this.unitById.set(u.id, u);
     }
-    for (const u of this.unitsByProperty.values()) u.sort((a, b) => a.sortOrder - b.sortOrder);
+    for (const u of this.unitsByProperty.values()) u.sort(compareUnits);
     for (const p of ds.properties) this.propertyById.set(p.id, p);
     for (const l of ds.legalCases) {
       if (l.contractId && l.status !== "closed" && l.status !== "none")
@@ -391,7 +392,10 @@ export function monthlyStatement(
       });
       continue;
     }
-    const cUnits = c.unitIds.map((id) => idx.unitById.get(id)).filter((u): u is RUnit => !!u);
+    const cUnits = c.unitIds
+      .map((id) => idx.unitById.get(id))
+      .filter((u): u is RUnit => !!u)
+      .sort(compareUnits);
     if (coversPeriod(c, period)) cUnits.forEach((u) => covered.add(u.id));
     const ledger = idx.ledger(c.id);
     const periodCharges = ledger.charges.filter((ch) => !ch.voided && ch.period === period);
@@ -462,7 +466,13 @@ export function monthlyStatement(
       sortOrder: u.sortOrder,
     });
   }
-  rows.sort((a, b) => a.sortOrder - b.sortOrder);
+  rows.sort((a, b) =>
+    compareUnits(
+      { label: a.unitLabels, sortOrder: a.sortOrder },
+      { label: b.unitLabels, sortOrder: b.sortOrder },
+    ),
+  );
+  hiddenSuperseded.sort((a, b) => compareUnitLabels(a.unitLabels, b.unitLabels));
   return {
     propertyId,
     propertyName: property.name,
