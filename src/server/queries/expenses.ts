@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { periodOf, todayKuwait } from "@/domain/dates";
+import { compareUnits } from "@/domain/unit-sort";
 import type { SessionContext } from "@/lib/auth";
 
 /** Options for the voucher editor: categories, beneficiaries, properties with unit counts and expected rent. */
@@ -31,7 +32,11 @@ export async function voucherFormOptions(_ctx: SessionContext, date = todayKuwai
     properties: (props ?? []).map((p) => {
       const units = (p.units ?? [])
         .filter((u) => u.active)
-        .sort((a, b) => a.sort_order - b.sort_order);
+        .sort((a, b) =>
+          compareUnits(
+            { label: a.label, sortOrder: a.sort_order },
+            { label: b.label, sortOrder: b.sort_order },
+          ));
       return {
         ownerIds: p.property_owners.map((po) => po.owner_id),
         ownerNames: p.property_owners.map((po) => po.owners.full_name),
