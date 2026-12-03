@@ -107,7 +107,7 @@ export function StatementPrint({
       </table>
       {s.hiddenSuperseded.length > 0 && (
         <p className="mt-2 text-[9pt]">
-          * عقود قديمة أو مكررة بلا دفعات حلّ محلها عقد آخر (غير مدرجة):{" "}
+          * عقود قديمة أو مكررة بلا دفعات ولا مستحقات حلّ محلها عقد آخر (غير مدرجة):{" "}
           {s.hiddenSuperseded.map((h) => `${h.contractNo} · ${h.unitLabels}`).join("، ")}
         </p>
       )}
