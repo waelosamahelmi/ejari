@@ -35,14 +35,29 @@ function withOld(status: "terminated" | "ended", paid: boolean, sameTenant = fal
 describe("statement hides old/duplicate contracts that never received a payment", () => {
   const clean = monthlyStatement(new Index(base), propertyId, period);
 
-  it("hides an unpaid terminated duplicate on the same unit and lists it in the note", () => {
+  it("keeps an unpaid terminated contract visible and in the arrears totals (possible real debt)", () => {
     const s = monthlyStatement(new Index(withOld("terminated", false)), propertyId, period);
+    expect(s.hiddenSuperseded).toHaveLength(0);
+    expect(s.rows).toHaveLength(clean.rows.length + 1);
+    expect(s.totals.rentFils).toBeGreaterThan(clean.totals.rentFils);
+    expect(s.totals.arrearsFils).toBeGreaterThan(clean.totals.arrearsFils);
+  });
+
+  it("keeps an unpaid old contract of the same tenant visible", () => {
+    const s = monthlyStatement(new Index(withOld("ended", false, true)), propertyId, period);
+    expect(s.hiddenSuperseded).toHaveLength(0);
+    expect(s.totals.arrearsFils).toBeGreaterThan(clean.totals.arrearsFils);
+  });
+
+  it("hides a replaced old contract that owes nothing (no charges) and lists it in the note", () => {
+    const ds = withOld("terminated", false);
+    const noCharges = { ...ds, charges: ds.charges.filter((c) => c.id !== "old-charge") };
+    const s = monthlyStatement(new Index(noCharges), propertyId, period);
     expect(s.rows).toHaveLength(clean.rows.length);
     expect(s.totals.rentFils).toBe(clean.totals.rentFils);
     expect(s.totals.arrearsFils).toBe(clean.totals.arrearsFils);
     expect(s.hiddenSuperseded).toHaveLength(1);
     expect(s.hiddenSuperseded[0]).toMatchObject({ contractNo: "R-OLD-1", status: "terminated" });
-    expect(s.hiddenSuperseded[0]!.rentFils).toBeGreaterThan(0);
   });
 
   it("keeps an old contract that has a payment visible", () => {
