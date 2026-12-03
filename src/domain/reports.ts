@@ -357,13 +357,19 @@ export function monthlyStatement(
   const covered = new Set<string>();
   const rows: StatementRow[] = [];
   const hiddenSuperseded: HiddenSupersededContract[] = [];
-  // A closed contract (terminated / ended / renewed) that never received a payment and was
-  // replaced this month by another contract (same unit, or the same tenant on another unit, e.g.
+  // A closed contract (terminated / ended / renewed) that never received a payment, owes nothing
+  // (no rent this month, no arrears) and was replaced this month by another contract (same unit, or the same tenant on another unit, e.g.
   // a unit swap) is an old or duplicate record: it must not show as an unpaid unit next to the
   // contract that was actually collected. Display only; the contract and its charges are untouched.
   const isSuperseded = (c: (typeof contracts)[number]) => {
     if (isLive(c.status) || c.status === "draft") return false;
-    if (idx.ledger(c.id).payments.some((p) => !p.voided)) return false;
+    const l = idx.ledger(c.id);
+    if (l.payments.some((p) => !p.voided)) return false;
+    // Only hide a contract that owes nothing. An unpaid old contract may be real debt (e.g. a
+    // tenant who defaulted and was replaced), so it stays visible and in the arrears totals.
+    if (arrearsAsOf(l, to) > 0) return false;
+    if (sumBy(l.charges.filter((ch) => !ch.voided && ch.period === period), (ch) => ch.amountFils) > 0)
+      return false;
     return contracts.some(
       (o) =>
         o.id !== c.id &&
