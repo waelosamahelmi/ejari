@@ -72,6 +72,12 @@ export function compareUnits<T extends { label: string; sortOrder?: number | nul
   a: T,
   b: T,
 ): number {
+  // «شقة» units (e.g. «شقة 1») come first, before bare-numbered units and «محل».
+  if (hasNumericPart(a.label) && hasNumericPart(b.label)) {
+    const apt = (l: string) => (/^\s*شقة/.test(l) ? 0 : 1);
+    const d = apt(a.label) - apt(b.label);
+    if (d !== 0) return d;
+  }
   const stored = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
   if (hasNumericPart(a.label) && hasNumericPart(b.label)) {
     return compareUnitLabels(a.label, b.label) || stored;
