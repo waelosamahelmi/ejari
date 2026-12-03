@@ -1,6 +1,6 @@
 import type React from "react";
-import { fromFils } from "@/domain/money";
-import { formatPeriod } from "@/domain/dates";
+import { fromFils, splitDinarFils } from "@/domain/money";
+import { formatDate, formatPeriod, periodStart } from "@/domain/dates";
 import { tafqeetKWD, wordsEN } from "@/domain/tafqeet";
 
 /**
@@ -38,6 +38,11 @@ export function CollectionReceipt({
     </tr>
   );
   const dots = "………………………";
+  const { dinars, fils } = splitDinarFils(amount);
+  // The receipt date is the due date (first day of the first month it covers). The actual
+  // collection date is recorded in the system, not on the prepared slip.
+  const firstPeriod = [...snapshot.periods].sort()[0];
+  const dueDate = firstPeriod ? formatDate(periodStart(firstPeriod)) : "";
   return (
     <article className="prepared-receipt" dir="rtl">
       <header className="mb-2 border-b border-black pb-2 text-center">
@@ -47,18 +52,37 @@ export function CollectionReceipt({
         </p>
       </header>
       <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <strong className="num text-[10pt]">
-          <bdi>{number}</bdi>
-        </strong>
+        <div className="num text-[10pt] leading-6">
+          <div>
+            رقم الإيصال / No.:{" "}
+            <strong dir="ltr" className="inline-block">
+              {number}
+            </strong>
+          </div>
+          <div>
+            التاريخ / Date: <span className="num">{dueDate}</span>
+          </div>
+        </div>
         <h1 className="text-center leading-tight font-bold">
-          <span className="block text-[16pt]">وصل تحصيل إيجار</span>
-          <span className="block text-[11pt]" dir="ltr">
-            RENT COLLECTION RECEIPT
+          <span className="block text-[16pt]">إيصال إيجار</span>
+          <span className="block text-[11pt] tracking-wide" dir="ltr">
+            RENTAL RECEIPT
           </span>
         </h1>
-        <p className="num ms-auto text-[13pt] font-bold">
-          <bdi>{fromFils(amount)}</bdi> د.ك <bdi dir="ltr">(KWD)</bdi>
-        </p>
+        <table className="print-table num ms-auto w-40 text-center text-[11pt]">
+          <thead>
+            <tr>
+              <th>دينار / KWD</th>
+              <th>فلس / Fils</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="font-bold">{dinars.toLocaleString("en")}</td>
+              <td className="font-bold">{String(fils).padStart(3, "0")}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
       <p className="mb-2 text-center text-[9pt] font-semibold">
         {status === "prepared" ? (
@@ -77,34 +101,37 @@ export function CollectionReceipt({
       </p>
       <table className="print-table w-full text-[10.5pt] leading-5">
         <tbody>
-          {row("المستأجر", "Tenant", <strong>{snapshot.tenantName}</strong>)}
+          {row("وصلنا من السيد / السادة", "Received from", <strong>{snapshot.tenantName}</strong>)}
           {row(
-            "المبلغ",
-            "Amount",
+            "مبلغًا وقدره",
+            "The sum of",
             <>
               <strong>{tafqeetKWD(amount)}</strong>
               <span className="block text-[9.5pt]" dir="ltr">
-                {wordsEN(amount)}
+                {wordsEN(amount)} ({fromFils(amount)} KWD)
               </span>
             </>,
           )}
+          {row("طريقة السداد", "Payment method", dots)}
           {row(
-            "عن الأشهر",
-            "For months",
+            "ذلك عن إيجار",
+            "Rent for",
             <>
-              {snapshot.periods.map((p) => formatPeriod(p, "ar")).join("، ")}
-              <span className="block text-[9.5pt]" dir="ltr">
-                {snapshot.periods.map((p) => formatPeriod(p, "en")).join(", ")}
+              {snapshot.unitLabels} — {snapshot.propertyName}
+              <span className="block text-[9.5pt]">
+                {snapshot.periods.map((p) => formatPeriod(p, "ar")).join("، ")}
+                <span dir="ltr">
+                  {" / "}
+                  {snapshot.periods.map((p) => formatPeriod(p, "en")).join(", ")}
+                </span>
               </span>
             </>,
           )}
         </tbody>
       </table>
-      <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[10pt]">
-        <p>تاريخ التحصيل / Collection date: …… / …… / …………</p>
-        <p>طريقة السداد / Payment method: {dots}</p>
-        <p>اسم المستلم / Collector: {dots}</p>
-        <p>التوقيع / Signature: {dots}</p>
+      <div className="mt-4 flex justify-between text-[10.5pt]">
+        <div>اسم المستلم / Collector: {dots}</div>
+        <div>توقيع المستلم / Receiver&apos;s signature: {dots}</div>
       </div>
     </article>
   );
