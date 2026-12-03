@@ -181,10 +181,10 @@ export function StatementEmbed({
           data-testid="hidden-superseded-note"
         >
           {locale === "ar"
-            ? `تم إخفاء ${s.hiddenSuperseded.length} عقد قديم أو مكرر (لا توجد عليه دفعات وحلّ محله عقد آخر): ${s.hiddenSuperseded
+            ? `تم إخفاء ${s.hiddenSuperseded.length} عقد قديم أو مكرر (لا دفعات ولا مستحقات عليه وحلّ محله عقد آخر): ${s.hiddenSuperseded
                 .map((h) => `${h.contractNo} · ${h.unitLabels}`)
                 .join("، ")}. لم يُحذف أي شيء.`
-            : `${s.hiddenSuperseded.length} old or duplicate contract(s) with no payments, replaced by another contract, are hidden: ${s.hiddenSuperseded
+            : `${s.hiddenSuperseded.length} old or duplicate contract(s) with no payments and nothing owed, replaced by another contract, are hidden: ${s.hiddenSuperseded
                 .map((h) => `${h.contractNo} · ${h.unitLabels}`)
                 .join(", ")}. Nothing was deleted.`}
         </p>
