@@ -292,6 +292,10 @@ export interface HiddenSupersededContract {
   unitLabels: string;
   status: ContractStatus;
   rentFils: Fils;
+  /** Set when this contract's receipts and arrears were folded into the replacement's row. */
+  mergedIntoContractNo?: string;
+  collectedFils?: Fils;
+  arrearsFils?: Fils;
 }
 
 /** Splits this month's receipts of a contract into current / previous / next. */
@@ -357,6 +361,33 @@ export function monthlyStatement(
   const covered = new Set<string>();
   const rows: StatementRow[] = [];
   const hiddenSuperseded: HiddenSupersededContract[] = [];
+  // A closed contract (terminated / ended / renewed) that was re-issued for the SAME tenant on a
+  // shared unit (e.g. cancelled over an info mistake and created again) and that received a payment
+  // in this period must not print as a second row for the same unit and month - otherwise the same
+  // month looks collected twice. It is folded into its replacement's row instead: the replacement
+  // row keeps the unit once and adds the old contract's in-period receipts (collected, previous /
+  // next, receipt numbers, last payment date) and its arrears, so no payment or debt disappears.
+  // Only a live replacement that covers this period qualifies; anything else stays visible.
+  const foldIntoReplacement = new Map<string, (typeof contracts)[number]>();
+  const foldedByReplacement = new Map<string, (typeof contracts)[number][]>();
+  for (const c of contracts) {
+    if (isLive(c.status) || c.status === "draft") continue;
+    const paidThisPeriod = (idx.paymentsByContract.get(c.id) ?? []).some(
+      (p) => !p.voided && inRange(p.receivedAt, periodStart(period), to),
+    );
+    if (!paidThisPeriod) continue;
+    const replacement = contracts.find(
+      (o) =>
+        o.id !== c.id &&
+        isLive(o.status) &&
+        coversPeriod(o, period) &&
+        o.tenantId === c.tenantId &&
+        o.unitIds.some((u) => c.unitIds.includes(u)),
+    );
+    if (!replacement) continue;
+    foldIntoReplacement.set(c.id, replacement);
+    foldedByReplacement.set(replacement.id, [...(foldedByReplacement.get(replacement.id) ?? []), c]);
+  }
   // A closed contract (terminated / ended / renewed) that never received a payment, owes nothing
   // (no rent this month, no arrears) and was replaced this month by another contract (same unit, or the same tenant on another unit, e.g.
   // a unit swap) is an old or duplicate record: it must not show as an unpaid unit next to the
@@ -380,6 +411,29 @@ export function monthlyStatement(
   };
 
   for (const c of contracts) {
+    const foldedInto = foldIntoReplacement.get(c.id);
+    if (foldedInto) {
+      const l = idx.ledger(c.id);
+      const fr = receiptsBreakdown(idx, c.id, period);
+      hiddenSuperseded.push({
+        contractId: c.id,
+        contractNo: c.contractNo,
+        unitLabels: c.unitIds
+          .map((id) => idx.unitById.get(id))
+          .filter((u): u is RUnit => !!u)
+          .map(showLabel)
+          .join(", "),
+        status: c.status,
+        rentFils: sumBy(
+          l.charges.filter((ch) => !ch.voided && ch.period === period),
+          (ch) => ch.amountFils,
+        ),
+        mergedIntoContractNo: foldedInto.contractNo,
+        collectedFils: fr.collected,
+        arrearsFils: arrearsAsOf(l, to),
+      });
+      continue;
+    }
     if (isSuperseded(c)) {
       const l = idx.ledger(c.id);
       hiddenSuperseded.push({
@@ -417,6 +471,27 @@ export function monthlyStatement(
       (a) => a.amountFils,
     );
     const r = receiptsBreakdown(idx, c.id, period);
+    // Old contracts folded into this one (same tenant re-issued on a shared unit, paid this
+    // period): their receipts and arrears join this row so the unit shows once and nothing
+    // collected or owed is lost.
+    const foldedHere = foldedByReplacement.get(c.id) ?? [];
+    let mergedCollected = r.collected;
+    let mergedPrevious = r.previous;
+    let mergedNext = r.next;
+    const mergedReceiptNos = [...r.receiptNos];
+    let mergedLastPayment = lastPaymentDate(ledger.payments, to);
+    let mergedArrears = arrearsAsOf(ledger, to);
+    for (const f of foldedHere) {
+      const fl = idx.ledger(f.id);
+      const fr = receiptsBreakdown(idx, f.id, period);
+      mergedCollected += fr.collected;
+      mergedPrevious += fr.previous;
+      mergedNext += fr.next;
+      mergedReceiptNos.push(...fr.receiptNos);
+      const fLast = lastPaymentDate(fl.payments, to);
+      if (fLast && (!mergedLastPayment || fLast > mergedLastPayment)) mergedLastPayment = fLast;
+      mergedArrears += arrearsAsOf(fl, to);
+    }
     const legal = idx.legalStatus(c.id);
     const notes: string[] = [];
     if (periodCharges.some((ch) => ch.kind === "free")) notes.push("free");
@@ -434,12 +509,12 @@ export function monthlyStatement(
       legalLabel: LEGAL_STATUS_LABELS_AR[legal],
       rentFils: rent,
       discountFils: discount,
-      receiptNos: r.receiptNos,
-      collectedFils: r.collected,
-      previousFils: r.previous,
-      nextFils: r.next,
-      lastPaymentDate: lastPaymentDate(ledger.payments, to),
-      arrearsFils: arrearsAsOf(ledger, to),
+      receiptNos: mergedReceiptNos,
+      collectedFils: mergedCollected,
+      previousFils: mergedPrevious,
+      nextFils: mergedNext,
+      lastPaymentDate: mergedLastPayment,
+      arrearsFils: mergedArrears,
       notes,
       status:
         c.startDate > to && r.next > 0
