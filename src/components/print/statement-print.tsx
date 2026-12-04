@@ -107,8 +107,14 @@ export function StatementPrint({
       </table>
       {s.hiddenSuperseded.length > 0 && (
         <p className="mt-2 text-[9pt]">
-          * عقود قديمة أو مكررة بلا دفعات ولا مستحقات حلّ محلها عقد آخر (غير مدرجة):{" "}
-          {s.hiddenSuperseded.map((h) => `${h.contractNo} · ${h.unitLabels}`).join("، ")}
+          * عقود قديمة أو مكررة حلّ محلها عقد آخر (غير مدرجة):{" "}
+          {s.hiddenSuperseded
+            .map((h) =>
+              h.mergedIntoContractNo
+                ? `${h.contractNo} · ${h.unitLabels} (دفعاته ومستحقاته مدرجة ضمن العقد ${h.mergedIntoContractNo})`
+                : `${h.contractNo} · ${h.unitLabels}`,
+            )
+            .join("، ")}
         </p>
       )}
       <div className="statement-signatures mt-8 grid grid-cols-2 gap-10 text-[10.5pt]">
