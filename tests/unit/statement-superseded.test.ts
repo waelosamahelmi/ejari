@@ -79,4 +79,28 @@ describe("statement hides old/duplicate contracts that never received a payment"
     const s = monthlyStatement(new Index(alone), propertyId, period);
     expect(s.hiddenSuperseded).toHaveLength(0);
   });
+
+  it("folds a paid terminated same-tenant contract into its replacement: one row, receipts merged", () => {
+    const ds = withOld("terminated", true, true);
+    const chargeVoided = { ...ds, charges: ds.charges.filter((c) => c.id !== "old-charge") };
+    const s = monthlyStatement(new Index(chargeVoided), propertyId, period);
+    expect(s.rows).toHaveLength(clean.rows.length);
+    expect(s.totals.rentFils).toBe(clean.totals.rentFils);
+    expect(s.totals.arrearsFils).toBe(clean.totals.arrearsFils);
+    expect(s.totals.collectedFils).toBeGreaterThan(clean.totals.collectedFils);
+    expect(s.hiddenSuperseded).toHaveLength(1);
+    expect(s.hiddenSuperseded[0]).toMatchObject({
+      contractNo: "R-OLD-1",
+      status: "terminated",
+      mergedIntoContractNo: live.contractNo,
+    });
+  });
+
+  it("carries a folded contract's unpaid charges into the replacement row's arrears (never understated)", () => {
+    const s = monthlyStatement(new Index(withOld("terminated", true, true)), propertyId, period);
+    expect(s.rows).toHaveLength(clean.rows.length);
+    expect(s.totals.arrearsFils).toBeGreaterThan(clean.totals.arrearsFils);
+    expect(s.totals.collectedFils).toBeGreaterThan(clean.totals.collectedFils);
+    expect(s.hiddenSuperseded[0]?.mergedIntoContractNo).toBe(live.contractNo);
+  });
 });
