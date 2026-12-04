@@ -80,27 +80,85 @@ describe("statement hides old/duplicate contracts that never received a payment"
     expect(s.hiddenSuperseded).toHaveLength(0);
   });
 
-  it("folds a paid terminated same-tenant contract into its replacement: one row, receipts merged", () => {
-    const ds = withOld("terminated", true, true);
-    const chargeVoided = { ...ds, charges: ds.charges.filter((c) => c.id !== "old-charge") };
-    const s = monthlyStatement(new Index(chargeVoided), propertyId, period);
+  // Fixture: a re-issued same-tenant contract. The old one has no charge this month and its August
+  // receipt is fully allocated to its own July charge (arrears settled), unless overridden.
+  function reissued(opts: {
+    oldUnitIds?: string[];
+    extraLive?: boolean;
+    oldAugCharge?: boolean;
+    allocate?: boolean;
+    julyUnpaid?: boolean;
+  } = {}) {
+    const oldId = "old-contract-1";
+    const charge = base.charges.find((c) => c.contractId === live.id && c.period === period)!;
+    const payment = base.payments.find((p) => p.contractId === live.id)!;
+    const oldContract = {
+      ...live,
+      id: oldId,
+      contractNo: "R-OLD-1",
+      status: "terminated" as const,
+      unitIds: opts.oldUnitIds ?? live.unitIds,
+    };
+    const julyCharge = { ...charge, id: "old-july", contractId: oldId, period: "2026-07", dueDate: "2026-07-01" };
+    const charges = [...base.charges, julyCharge];
+    if (opts.oldAugCharge) charges.push({ ...charge, id: "old-aug", contractId: oldId });
+    if (opts.julyUnpaid)
+      charges.push({ ...charge, id: "old-june", contractId: oldId, period: "2026-06", dueDate: "2026-06-01" });
+    const contracts = [...base.contracts, oldContract];
+    const payments = [
+      ...base.payments,
+      { ...payment, id: "old-pay", contractId: oldId, receivedAt: "2026-08-02", amountFils: julyCharge.amountFils },
+    ];
+    const allocations = [...base.allocations];
+    if (opts.allocate !== false)
+      allocations.push({ paymentId: "old-pay", chargeId: "old-july", amountFils: julyCharge.amountFils });
+    if (opts.extraLive)
+      contracts.push({ ...live, id: "other-live", contractNo: "R-LIVE-2" });
+    return { ...base, contracts, charges, payments, allocations } as Dataset;
+  }
+
+  it("folds a safe re-issue (same tenant, same units, receipt allocated): one row, merged ledger", () => {
+    const s = monthlyStatement(new Index(reissued()), propertyId, period);
     expect(s.rows).toHaveLength(clean.rows.length);
     expect(s.totals.rentFils).toBe(clean.totals.rentFils);
     expect(s.totals.arrearsFils).toBe(clean.totals.arrearsFils);
     expect(s.totals.collectedFils).toBeGreaterThan(clean.totals.collectedFils);
-    expect(s.hiddenSuperseded).toHaveLength(1);
-    expect(s.hiddenSuperseded[0]).toMatchObject({
-      contractNo: "R-OLD-1",
-      status: "terminated",
-      mergedIntoContractNo: live.contractNo,
-    });
+    expect(s.hiddenSuperseded[0]).toMatchObject({ contractNo: "R-OLD-1", mergedIntoContractNo: live.contractNo });
   });
 
-  it("carries a folded contract's unpaid charges into the replacement row's arrears (never understated)", () => {
-    const s = monthlyStatement(new Index(withOld("terminated", true, true)), propertyId, period);
+  it("carries the old contract's unpaid balance into the merged row's arrears (never understated)", () => {
+    const charge0 = base.charges.find((c) => c.contractId === live.id && c.period === period)!;
+    const s = monthlyStatement(new Index(reissued({ julyUnpaid: true })), propertyId, period);
     expect(s.rows).toHaveLength(clean.rows.length);
-    expect(s.totals.arrearsFils).toBeGreaterThan(clean.totals.arrearsFils);
+    expect(s.totals.arrearsFils).toBe(clean.totals.arrearsFils + charge0.amountFils);
+  });
+
+  it("keeps separate rows when the old contract also billed this month", () => {
+    const s = monthlyStatement(new Index(reissued({ oldAugCharge: true })), propertyId, period);
+    expect(s.hiddenSuperseded.filter((h) => h.mergedIntoContractNo)).toHaveLength(0);
+    expect(s.rows).toHaveLength(clean.rows.length + 1);
+  });
+
+  it("keeps separate rows when the old receipt is not allocated to its charges", () => {
+    const s = monthlyStatement(new Index(reissued({ allocate: false })), propertyId, period);
+    expect(s.hiddenSuperseded.filter((h) => h.mergedIntoContractNo)).toHaveLength(0);
+    expect(s.rows).toHaveLength(clean.rows.length + 1);
     expect(s.totals.collectedFils).toBeGreaterThan(clean.totals.collectedFils);
-    expect(s.hiddenSuperseded[0]?.mergedIntoContractNo).toBe(live.contractNo);
+  });
+
+  it("does not fold when the unit sets differ (old contract has an extra unit)", () => {
+    const extra = base.units.find((u) => u.propertyId === propertyId && !live.unitIds.includes(u.id))!;
+    const s = monthlyStatement(
+      new Index(reissued({ oldUnitIds: [...live.unitIds, extra.id] })),
+      propertyId,
+      period,
+    );
+    expect(s.hiddenSuperseded.filter((h) => h.mergedIntoContractNo)).toHaveLength(0);
+    expect(s.rows.some((r) => r.unitIds.includes(extra.id))).toBe(true);
+  });
+
+  it("does not fold when two live contracts could be the replacement", () => {
+    const s = monthlyStatement(new Index(reissued({ extraLive: true })), propertyId, period);
+    expect(s.hiddenSuperseded.filter((h) => h.mergedIntoContractNo)).toHaveLength(0);
   });
 });
