@@ -370,21 +370,60 @@ export function monthlyStatement(
   // Only a live replacement that covers this period qualifies; anything else stays visible.
   const foldIntoReplacement = new Map<string, (typeof contracts)[number]>();
   const foldedByReplacement = new Map<string, (typeof contracts)[number][]>();
+  const sameUnitSet = (x: readonly string[], y: readonly string[]) =>
+    new Set(x).size === new Set(y).size && x.every((u) => y.includes(u));
+  // Merge only when it is clearly safe; anything doubtful stays as separate rows:
+  //  - same tenant and exactly the same unit set, with ONE live contract matching both;
+  //  - the old contract has no billable charge of its own for this period (otherwise the month
+  //    would be charged twice and the rent total could not be merged honestly);
+  //  - every in-period receipt of the old contract is fully allocated to its own live charges, so
+  //    the merged ledger explains what was collected (no loose money next to an "unpaid" status).
   for (const c of contracts) {
     if (isLive(c.status) || c.status === "draft") continue;
-    const paidThisPeriod = (idx.paymentsByContract.get(c.id) ?? []).some(
+    const oldPayments = (idx.paymentsByContract.get(c.id) ?? []).filter(
       (p) => !p.voided && inRange(p.receivedAt, periodStart(period), to),
     );
-    if (!paidThisPeriod) continue;
-    const replacement = contracts.find(
+    if (oldPayments.length === 0) continue;
+    const candidates = contracts.filter(
       (o) =>
         o.id !== c.id &&
         isLive(o.status) &&
         coversPeriod(o, period) &&
         o.tenantId === c.tenantId &&
-        o.unitIds.some((u) => c.unitIds.includes(u)),
+        sameUnitSet(o.unitIds, c.unitIds),
     );
-    if (!replacement) continue;
+    if (candidates.length !== 1) continue;
+    const replacement = candidates[0]!;
+    // Another live contract sharing any of these units makes the replacement ambiguous.
+    if (
+      contracts.some(
+        (o) =>
+          o.id !== replacement.id &&
+          o.id !== c.id &&
+          isLive(o.status) &&
+          coversPeriod(o, period) &&
+          o.unitIds.some((u) => c.unitIds.includes(u)),
+      )
+    )
+      continue;
+    const oldLedger = idx.ledger(c.id);
+    const liveChargeIds = new Set(oldLedger.charges.filter((ch) => !ch.voided).map((ch) => ch.id));
+    if (
+      oldLedger.charges.some((ch) => !ch.voided && ch.period === period && ch.amountFils > 0)
+    )
+      continue;
+    const allocated = (pid: string) =>
+      (idx.allocationsByPayment.get(pid) ?? [])
+        .filter((a) => liveChargeIds.has(a.chargeId))
+        .reduce((t, a) => t + a.amountFils, 0);
+    if (oldPayments.some((p) => allocated(p.id) !== p.amountFils)) continue;
+    // The replacement must itself bill this period, so the merged row has a rent to show.
+    if (
+      !idx
+        .ledger(replacement.id)
+        .charges.some((ch) => !ch.voided && ch.period === period && ch.amountFils > 0)
+    )
+      continue;
     foldIntoReplacement.set(c.id, replacement);
     foldedByReplacement.set(replacement.id, [...(foldedByReplacement.get(replacement.id) ?? []), c]);
   }
@@ -457,7 +496,25 @@ export function monthlyStatement(
       .filter((u): u is RUnit => !!u)
       .sort(compareUnits);
     if (coversPeriod(c, period)) cUnits.forEach((u) => covered.add(u.id));
-    const ledger = idx.ledger(c.id);
+    const ownLedger = idx.ledger(c.id);
+    const foldedHere = foldedByReplacement.get(c.id) ?? [];
+    // Merged ledger: this contract plus any old contracts folded into it, so rent, status,
+    // collected and arrears all come from the same books.
+    const ledger: LedgerInput =
+      foldedHere.length === 0
+        ? ownLedger
+        : {
+            charges: [...ownLedger.charges, ...foldedHere.flatMap((f) => idx.ledger(f.id).charges)],
+            payments: [...ownLedger.payments, ...foldedHere.flatMap((f) => idx.ledger(f.id).payments)],
+            allocations: [
+              ...ownLedger.allocations,
+              ...foldedHere.flatMap((f) => idx.ledger(f.id).allocations),
+            ],
+            adjustments: [
+              ...(ownLedger.adjustments ?? []),
+              ...foldedHere.flatMap((f) => idx.ledger(f.id).adjustments ?? []),
+            ],
+          };
     const periodCharges = ledger.charges.filter((ch) => !ch.voided && ch.period === period);
     const rent = sumBy(periodCharges, (ch) => ch.amountFils);
     const discount = sumBy(
@@ -474,13 +531,12 @@ export function monthlyStatement(
     // Old contracts folded into this one (same tenant re-issued on a shared unit, paid this
     // period): their receipts and arrears join this row so the unit shows once and nothing
     // collected or owed is lost.
-    const foldedHere = foldedByReplacement.get(c.id) ?? [];
     let mergedCollected = r.collected;
     let mergedPrevious = r.previous;
     let mergedNext = r.next;
     const mergedReceiptNos = [...r.receiptNos];
-    let mergedLastPayment = lastPaymentDate(ledger.payments, to);
-    let mergedArrears = arrearsAsOf(ledger, to);
+    let mergedLastPayment = lastPaymentDate(ownLedger.payments, to);
+    const mergedArrears = arrearsAsOf(ledger, to);
     for (const f of foldedHere) {
       const fl = idx.ledger(f.id);
       const fr = receiptsBreakdown(idx, f.id, period);
@@ -490,7 +546,6 @@ export function monthlyStatement(
       mergedReceiptNos.push(...fr.receiptNos);
       const fLast = lastPaymentDate(fl.payments, to);
       if (fLast && (!mergedLastPayment || fLast > mergedLastPayment)) mergedLastPayment = fLast;
-      mergedArrears += arrearsAsOf(fl, to);
     }
     const legal = idx.legalStatus(c.id);
     const notes: string[] = [];
