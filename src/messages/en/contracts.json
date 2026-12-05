@@ -245,7 +245,13 @@
     "reasonPlaceholder": "For example: tenant requested to vacate",
     "quoteError": "Unable to load the settlement. Please retry.",
     "retry": "Retry settlement",
-    "loading": "Calculating settlement…"
+    "loading": "Calculating settlement…",
+    "voidToggle": "Void this contract's linked collections",
+    "voidHint": "Optional. Only the receipts listed below are voided, and their months become due again on this contract.",
+    "voidPayment": "Receipt",
+    "voidPrepared": "Prepared slip",
+    "voidTotal": "Total to be voided",
+    "voidConfirm": "I confirm voiding the {count} receipts listed above. The void and its reason stay on record, and the deposit is not applied to the voided amounts."
   },
   "end": {
     "confirm": "End this contract?",
