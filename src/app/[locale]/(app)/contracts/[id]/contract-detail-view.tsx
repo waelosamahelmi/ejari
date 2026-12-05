@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { ContractStatusPill, PeriodStatusPill } from "@/components/ui/chip";
 import { DataTable } from "@/components/ui/data-table";
 import { GroupedSection, ListRow } from "@/components/ui/grouped-list";
+import { Toggle } from "@/components/ui/toggle";
 import { IconTile } from "@/components/ui/icon-tile";
 import { Sheet } from "@/components/ui/sheet";
 import { AlertDialog } from "@/components/ui/dialog";
@@ -41,6 +42,7 @@ import {
   duplicateContract,
   endContract,
   quoteTermination,
+  listTerminationVoidCandidates,
   recordNotice,
   renewContract,
   reviseRent,
@@ -181,6 +183,32 @@ export function ContractDetailView({
   const [quoteAttempt, setQuoteAttempt] = useState(0);
   const [reasonTouched, setReasonTouched] = useState(false);
   const [quote, setQuote] = useState<TerminationQuote | null>(null);
+  type VoidCands = Extract<
+    Awaited<ReturnType<typeof listTerminationVoidCandidates>>,
+    { ok: true }
+  >["data"];
+  const [voidCands, setVoidCands] = useState<VoidCands | null>(null);
+  const [voidOn, setVoidOn] = useState(false);
+  const [voidConfirmed, setVoidConfirmed] = useState(false);
+  useEffect(() => {
+    if (sheet !== "terminate") return;
+    setVoidOn(false);
+    setVoidConfirmed(false);
+    let cancelled = false;
+    void listTerminationVoidCandidates(c.id)
+      .then((r) => {
+        if (!cancelled && r.ok) setVoidCands(r.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [sheet, c.id]);
+  const voidCount = voidCands ? voidCands.payments.length + voidCands.receipts.length : 0;
+  const voidTotal = voidCands
+    ? voidCands.payments.reduce((a, p) => a + p.amountFils, 0) +
+      voidCands.receipts.reduce((a, r) => a + r.amountFils, 0)
+    : 0;
 
   useEffect(() => {
     if (sheet !== "terminate") return;
@@ -825,7 +853,7 @@ export function ContractDetailView({
             size="lg"
             variant="destructive"
             loading={pending}
-            disabled={!reason.trim() || !quote}
+            disabled={!reason.trim() || !quote || (voidOn && !voidConfirmed)}
             onClick={() =>
               exec(
                 () =>
@@ -833,6 +861,12 @@ export function ContractDetailView({
                     moveOutDate: moveOut,
                     reason,
                     penaltyFils: penalty ?? 0,
+                    ...(voidOn && voidConfirmed && voidCands
+                      ? {
+                          voidPaymentIds: voidCands.payments.map((p) => p.id),
+                          voidReceiptIds: voidCands.receipts.map((r) => r.id),
+                        }
+                      : {}),
                   }),
                 {
                   success: t("terminate.done"),
@@ -885,6 +919,59 @@ export function ContractDetailView({
             <Field label={t("terminate.penalty")} hint={t("terminate.penaltyHint")} htmlFor="t-pen">
               <MoneyInput id="t-pen" value={penalty} onChange={(v) => setPenalty(v ?? 0)} />
             </Field>
+          )}
+          {voidCands?.canVoid && voidCount > 0 && (
+            <GroupedSection>
+              <ListRow
+                title={t("terminate.voidToggle")}
+                subtitle={t("terminate.voidHint")}
+                trailing={
+                  <Toggle
+                    checked={voidOn}
+                    onCheckedChange={(v) => {
+                      setVoidOn(v);
+                      setVoidConfirmed(false);
+                    }}
+                    ariaLabel={t("terminate.voidToggle")}
+                  />
+                }
+              />
+              {voidOn &&
+                voidCands.payments.map((p) => (
+                  <ListRow
+                    key={p.id}
+                    title={`${t("terminate.voidPayment")} ${p.no}`}
+                    subtitle={p.date}
+                    trailing={<span className="num">{money(p.amountFils)}</span>}
+                  />
+                ))}
+              {voidOn &&
+                voidCands.receipts.map((r) => (
+                  <ListRow
+                    key={r.id}
+                    title={`${t("terminate.voidPrepared")} ${r.no}`}
+                    subtitle={r.period}
+                    trailing={<span className="num">{money(r.amountFils)}</span>}
+                  />
+                ))}
+              {voidOn && (
+                <ListRow
+                  title={t("terminate.voidTotal")}
+                  trailing={<span className="num font-semibold text-red-text">{money(voidTotal)}</span>}
+                />
+              )}
+              {voidOn && (
+                <label className="flex items-start gap-3 px-4 py-3 text-[14px]">
+                  <input
+                    type="checkbox"
+                    className="mt-1 size-4"
+                    checked={voidConfirmed}
+                    onChange={(e) => setVoidConfirmed(e.target.checked)}
+                  />
+                  <span>{t("terminate.voidConfirm", { count: voidCount })}</span>
+                </label>
+              )}
+            </GroupedSection>
           )}
           {quote ? (
             <GroupedSection>
