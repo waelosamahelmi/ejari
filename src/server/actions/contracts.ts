@@ -4,6 +4,9 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireActionContext, ActionError } from "@/lib/auth";
 import { run } from "@/server/action";
+import { z } from "zod";
+import { can } from "@/lib/permissions";
+import { resolveTerminationVoids, terminationVoidReason } from "@/domain/termination-voids";
 import {
   contractDraftSchema,
   addDepositSchema,
@@ -766,13 +769,44 @@ export async function quoteTermination(id: string, moveOutDate: string, penaltyO
  */
 export async function terminateContract(
   id: string,
-  input: { moveOutDate: string; reason: string; penaltyFils: number },
+  input: {
+    moveOutDate: string;
+    reason: string;
+    penaltyFils: number;
+    /** Opt-in: payments / prepared receipts of this contract to void, chosen and confirmed by the user. */
+    voidPaymentIds?: string[];
+    voidReceiptIds?: string[];
+  },
 ) {
   return run(async () => {
     const ctx = await requireActionContext("manage_contracts");
     const d = terminateSchema.parse(input);
     const db = await supabaseServer();
     const admin = supabaseAdmin();
+    // Validate the opt-in voids BEFORE changing anything.
+    const reqPayments = z.array(z.string().uuid()).max(200).parse(input.voidPaymentIds ?? []);
+    const reqReceipts = z.array(z.string().uuid()).max(200).parse(input.voidReceiptIds ?? []);
+    let toVoid = { paymentIds: [] as string[], receiptIds: [] as string[], totalFils: 0 };
+    if (reqPayments.length || reqReceipts.length) {
+      await requireActionContext("void_payment");
+      await requireActionContext("record_payment");
+      const [pp, rr] = await Promise.all([
+        db.from("payments").select("id, amount_fils, voided").eq("contract_id", id),
+        db.from("collection_receipts").select("id, amount_fils, status").eq("contract_id", id),
+      ]);
+      if (pp.error) throw pp.error;
+      if (rr.error) throw rr.error;
+      try {
+        toVoid = resolveTerminationVoids(
+          (pp.data ?? []).map((p) => ({ id: p.id, amountFils: p.amount_fils, voided: p.voided })),
+          (rr.data ?? []).map((r) => ({ id: r.id, amountFils: r.amount_fils, status: r.status })),
+          reqPayments,
+          reqReceipts,
+        );
+      } catch {
+        throw new ActionError("validation");
+      }
+    }
     const { data: c } = await db
       .from("contracts")
       .select("status, tenant_id, security_deposit_fils")
@@ -875,13 +909,68 @@ export async function terminateContract(
       .eq("contract_id", id)
       .single();
     if (clearanceError) throw clearanceError;
+    // Opt-in voids run last, through the same RPCs as the manual «إلغاء القيد» (audit fields kept).
+    // The deposit settlement above is computed before these, so it is never applied to them.
+    const voidReason = terminationVoidReason(d.reason, d.moveOutDate);
+    for (const pid of toVoid.paymentIds) {
+      const vr = await db.rpc("void_payment", { p_payment: pid, p_reason: voidReason });
+      if (vr.error) throw vr.error;
+    }
+    for (const rid of toVoid.receiptIds) {
+      const vr = await db.rpc("void_collection_receipt", { p_id: rid, p_reason: voidReason });
+      if (vr.error) throw vr.error;
+    }
     await notifyVacated(ctx, id, d.moveOutDate);
     reval();
     return {
       ...q.data,
+      voidedPayments: toVoid.paymentIds.length,
+      voidedReceipts: toVoid.receiptIds.length,
+      voidedFils: toVoid.totalFils,
       clearanceId: clearance.id,
       depositAppliedFils: settle.depositAppliedFils,
       refundFils: settle.refundFils,
+    };
+  });
+}
+
+/** What «إلغاء التحصيلات المرتبطة» would void for this contract; shown before the user confirms. */
+export async function listTerminationVoidCandidates(id: string) {
+  return run(async () => {
+    const ctx = await requireActionContext("manage_contracts");
+    z.string().uuid().parse(id);
+    const db = await supabaseServer();
+    const [pp, rr] = await Promise.all([
+      db
+        .from("payments")
+        .select("id, amount_fils, received_at, receipt_no, system_no, voided")
+        .eq("contract_id", id)
+        .eq("voided", false)
+        .order("received_at"),
+      db
+        .from("collection_receipts")
+        .select("id, amount_fils, document_no, period, status")
+        .eq("contract_id", id)
+        .eq("status", "prepared")
+        .order("period"),
+    ]);
+    if (pp.error) throw pp.error;
+    if (rr.error) throw rr.error;
+    const canVoid = can(ctx.role, "void_payment") && can(ctx.role, "record_payment");
+    return {
+      canVoid,
+      payments: (pp.data ?? []).map((p) => ({
+        id: p.id,
+        no: p.system_no ?? p.receipt_no ?? "",
+        date: p.received_at,
+        amountFils: p.amount_fils,
+      })),
+      receipts: (rr.data ?? []).map((r) => ({
+        id: r.id,
+        no: r.document_no,
+        period: r.period,
+        amountFils: r.amount_fils,
+      })),
     };
   });
 }
