@@ -186,6 +186,23 @@ export function CollectionsView({
     </span>
   );
 
+  // Same tenant on the same unit under two contracts that cannot be merged safely: both rows keep
+  // their own amounts, and this caption says which contract each row belongs to.
+  const dupCaption = (r: Row) =>
+    r.sameTenantOtherContractNos?.length
+      ? `${locale === "ar" ? "عقد" : "Contract"} ${r.contractNo ?? ""}${
+          r.contractStatus && r.contractStatus !== "active"
+            ? ` · ${
+                locale === "ar"
+                  ? ({ terminated: "مفسوخ", ended: "منتهي", renewed: "مجدد" } as Record<string, string>)[
+                      r.contractStatus
+                    ] ?? r.contractStatus
+                  : r.contractStatus
+              }`
+            : ""
+        } · ${locale === "ar" ? "يوجد عقد آخر لنفس المستأجر والوحدة" : "another contract for the same tenant and unit"}`
+      : "";
+
   const noteText = (r: Row) =>
     r.notes.map((n) => (n === "free" ? t("free") : n === "notice" ? t("notice") : n)).join(" · ");
 
@@ -208,7 +225,12 @@ export function CollectionsView({
         c.row.original.vacant ? (
           <span className="text-gray-text">{t("vacant")}</span>
         ) : (
-          <span className="line-clamp-2 min-w-32 leading-5">{c.row.original.tenantName}</span>
+          <span className="line-clamp-2 min-w-32 leading-5">
+            {c.row.original.tenantName}
+            {dupCaption(c.row.original) && (
+              <span className="text-label-2 block text-[12px]">{dupCaption(c.row.original)}</span>
+            )}
+          </span>
         ),
     },
     {
@@ -518,6 +540,9 @@ export function CollectionsView({
                   <span className="block truncate text-[16px] font-semibold">
                     {r.vacant ? t("vacant") : r.tenantName}
                   </span>
+                  {dupCaption(r) && (
+                    <span className="text-label-2 block truncate text-[12px]">{dupCaption(r)}</span>
+                  )}
                   <span className="text-label-2 block truncate text-[13px]">
                     {selected === "all" ? `${r.propertyName} · ` : ""}
                     {r.unitLabels}
