@@ -47,12 +47,14 @@ import {
   renewContract,
   reviseRent,
   addSecurityDeposit,
+  cancelSecurityDeposit,
   terminateContract,
   uploadSignedContract,
   type TerminationQuote,
 } from "@/server/actions/contracts";
 import { addDays, addMonths, formatDate, formatPeriod } from "@/domain/dates";
 import { allowedActions, expectedMoveOut } from "@/domain/contracts";
+import { canCancelSecurityDeposit } from "@/domain/deposit-cancel";
 import { tafqeetDuration, durationEN } from "@/domain/tafqeet";
 import { cn } from "@/lib/utils";
 import type { ChargeKind, ContractStatus, ContractType, PeriodStatus } from "@/domain/types";
@@ -174,6 +176,8 @@ export function ContractDetailView({
   }, [sheet, revFrom, c.revisions, c.monthlyRentFils, c.baseRentFils]);
 
   const [depAmount, setDepAmount] = useState<number | null>(null);
+  const [depCancel, setDepCancel] = useState(false);
+  const [depCancelReason, setDepCancelReason] = useState("");
   const [renTerm, setRenTerm] = useState(c.renewalTermMonths ?? c.termMonths);
   const [renRent, setRenRent] = useState<number | null>(c.monthlyRentFils);
   const [moveOut, setMoveOut] = useState(c.expectedMoveOut ?? today);
@@ -574,6 +578,19 @@ export function ContractDetailView({
                   chevron
                 />
               )}
+              {actions.includes("add_deposit") &&
+                canCancelSecurityDeposit({
+                  status: c.status,
+                  securityDepositFils: c.securityDepositFils,
+                  depositStatus: c.depositStatus,
+                }) && (
+                  <ListRow
+                    leading={<XOctagon className="text-red-text size-5" />}
+                    title={t("actions.cancelDeposit")}
+                    destructive
+                    onClick={() => setDepCancel(true)}
+                  />
+                )}
               {actions.includes("renew") && (
                 <ListRow
                   leading={
@@ -789,6 +806,36 @@ export function ContractDetailView({
         </div>
       </Sheet>
 
+      <AlertDialog
+        open={depCancel}
+        onOpenChange={setDepCancel}
+        title={t("cancelDeposit.title")}
+        description={t("cancelDeposit.confirm", { amount: money(c.securityDepositFils) })}
+        confirmLabel={t("actions.cancelDeposit")}
+        cancelLabel={tc("actions.cancel")}
+        destructive
+        loading={pending}
+        confirmDisabled={!depCancelReason.trim()}
+        onConfirm={() =>
+          exec(() => cancelSecurityDeposit(c.id, depCancelReason), {
+            success: t("cancelDeposit.done"),
+            onSuccess: () => {
+              setDepCancel(false);
+              setDepCancelReason("");
+              router.refresh();
+            },
+          })
+        }
+      >
+        <Textarea
+          aria-label={t("cancelDeposit.reason")}
+          placeholder={t("cancelDeposit.reason")}
+          rows={2}
+          value={depCancelReason}
+          onChange={(e) => setDepCancelReason(e.target.value)}
+        />
+      </AlertDialog>
+
       <Sheet
         open={sheet === "renew"}
         onOpenChange={(o) => !o && setSheet(null)}
@@ -957,7 +1004,9 @@ export function ContractDetailView({
               {voidOn && (
                 <ListRow
                   title={t("terminate.voidTotal")}
-                  trailing={<span className="num font-semibold text-red-text">{money(voidTotal)}</span>}
+                  trailing={
+                    <span className="num text-red-text font-semibold">{money(voidTotal)}</span>
+                  }
                 />
               )}
               {voidOn && (
