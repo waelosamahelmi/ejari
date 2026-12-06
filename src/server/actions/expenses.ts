@@ -188,11 +188,15 @@ export async function voidVoucher(id: string, reason: string) {
     await requireActionContext("manage_expenses");
     if (!reason.trim()) throw new ActionError("validation");
     const db = await supabaseServer();
-    const { error } = await db
+    // Only a posted voucher can be voided (never a draft or an already void one); nothing is deleted.
+    const { data: upd, error } = await db
       .from("expense_vouchers")
       .update({ status: "void", void_reason: reason.trim() })
-      .eq("id", id);
+      .eq("id", id)
+      .eq("status", "posted")
+      .select("id");
     if (error) throw error;
+    if (!upd?.length) throw new ActionError("invalid_transition");
     reval();
   });
 }
