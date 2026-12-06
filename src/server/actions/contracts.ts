@@ -1,4 +1,5 @@
 "use server";
+import { appendNote, canCancelSecurityDeposit, depositCancelNote } from "@/domain/deposit-cancel";
 import { revalidatePath } from "next/cache";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -556,6 +557,51 @@ export async function addSecurityDeposit(id: string, input: { depositFils: numbe
   });
 }
 
+/**
+ * Cancel a security deposit entered by mistake (wrong amount): clears it so a correct one can be added.
+ * Needs a reason; no payment is touched (the deposit never recorded one). Who/when is in the audit log,
+ * amount and reason are kept in the contract notes.
+ */
+export async function cancelSecurityDeposit(id: string, reason: string) {
+  return run(async () => {
+    await requireActionContext("manage_contracts");
+    if (!reason.trim()) throw new ActionError("validation");
+    const db = await supabaseServer();
+    const { data: c } = await db
+      .from("contracts")
+      .select("status, security_deposit_fils, deposit_status, notes")
+      .eq("id", id)
+      .single();
+    if (
+      !c ||
+      !canCancelSecurityDeposit({
+        status: c.status,
+        securityDepositFils: c.security_deposit_fils,
+        depositStatus: c.deposit_status,
+      })
+    )
+      throw new ActionError("invalid_transition");
+    const line = depositCancelNote(
+      c.security_deposit_fils,
+      reason,
+      new Date().toISOString().slice(0, 10),
+    );
+    const { data: upd, error } = await db
+      .from("contracts")
+      .update({
+        security_deposit_fils: 0,
+        deposit_status: "none",
+        notes: appendNote(c.notes, line),
+      })
+      .eq("id", id)
+      .eq("deposit_status", "held")
+      .select("id");
+    if (error) throw error;
+    if (!upd?.length) throw new ActionError("invalid_transition");
+    reval();
+  });
+}
+
 /** Renew: new linked contract starting the day after the old end; old → renewed. */
 export async function renewContract(
   id: string,
@@ -784,8 +830,14 @@ export async function terminateContract(
     const db = await supabaseServer();
     const admin = supabaseAdmin();
     // Validate the opt-in voids BEFORE changing anything.
-    const reqPayments = z.array(z.string().uuid()).max(200).parse(input.voidPaymentIds ?? []);
-    const reqReceipts = z.array(z.string().uuid()).max(200).parse(input.voidReceiptIds ?? []);
+    const reqPayments = z
+      .array(z.string().uuid())
+      .max(200)
+      .parse(input.voidPaymentIds ?? []);
+    const reqReceipts = z
+      .array(z.string().uuid())
+      .max(200)
+      .parse(input.voidReceiptIds ?? []);
     let toVoid = { paymentIds: [] as string[], receiptIds: [] as string[], totalFils: 0 };
     if (reqPayments.length || reqReceipts.length) {
       await requireActionContext("void_payment");
