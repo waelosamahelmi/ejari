@@ -260,6 +260,15 @@ export interface StatementRow {
   status: PeriodStatus;
   vacant: boolean;
   sortOrder: number;
+  /** Contract behind this row (display only). */
+  contractNo?: string | null;
+  contractStatus?: ContractStatus | null;
+  /**
+   * Contract numbers of OTHER rows for the same tenant on a shared unit in this statement
+   * (a re-issued contract that could not be merged safely). Both rows keep their own amounts;
+   * this only lets the screen tell them apart.
+   */
+  sameTenantOtherContractNos?: string[];
 }
 
 export interface StatementTotals {
@@ -577,8 +586,25 @@ export function monthlyStatement(
           : periodStatus(ledger, period, to, { legal: legal !== "none" }),
       vacant: false,
       sortOrder: Math.min(...cUnits.map((u) => u.sortOrder), Number.MAX_SAFE_INTEGER),
-    });
+      contractNo: c.contractNo,
+      contractStatus: c.status,
+      tenantKey: c.tenantId,
+    } as StatementRow & { tenantKey: string });
   }
+  // Same tenant, shared unit, two visible rows: label them so they are not read as a repeated name.
+  for (const row of rows as (StatementRow & { tenantKey?: string })[]) {
+    if (row.vacant || !row.contractId) continue;
+    const others = (rows as (StatementRow & { tenantKey?: string })[]).filter(
+      (o) =>
+        o !== row &&
+        !o.vacant &&
+        o.contractId &&
+        o.tenantKey === row.tenantKey &&
+        o.unitIds.some((u) => row.unitIds.includes(u)),
+    );
+    if (others.length) row.sameTenantOtherContractNos = others.map((o) => o.contractNo ?? "");
+  }
+  for (const row of rows as (StatementRow & { tenantKey?: string })[]) delete row.tenantKey;
   for (const u of units) {
     if (covered.has(u.id)) continue;
     rows.push({
