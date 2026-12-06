@@ -199,7 +199,8 @@
     "edit": "Continue draft",
     "activate": "Activate",
     "end": "End contract",
-    "deleteDraft": "Delete draft"
+    "deleteDraft": "Delete draft",
+    "cancelDeposit": "Cancel security deposit"
   },
   "notice": {
     "title": "Record notice to vacate",
@@ -283,5 +284,11 @@
     "later": "Later",
     "saved": "The clearance is saved. Print now or later from the lease or unit history.",
     "help": "The clearance preserves details at termination. For older terminated leases it is saved on first creation and can be reprinted later."
+  },
+  "cancelDeposit": {
+    "title": "Cancel security deposit",
+    "confirm": "The deposit ({amount}) will be cleared from the contract so you can add the correct amount. Nothing is deleted: amount and reason stay in the contract notes and audit log.",
+    "reason": "Reason for cancelling (required)",
+    "done": "Deposit cancelled. You can now add the correct deposit."
   }
 }
