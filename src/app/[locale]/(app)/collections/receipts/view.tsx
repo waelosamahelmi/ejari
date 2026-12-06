@@ -9,7 +9,14 @@ import { Select, Input, Field } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
 import { Card } from "@/components/ui/card";
 import { PaymentSheet } from "@/components/domain/payments/payment-sheet";
-import { prepareReceipts, voidPreparedReceipt } from "@/server/actions/collection-receipts";
+import {
+  collectPreparedReceipts,
+  prepareReceipts,
+  voidPreparedReceipt,
+} from "@/server/actions/collection-receipts";
+import { reviewBulkCollection } from "@/domain/bulk-collect";
+import { todayKuwait } from "@/domain/dates";
+import { PAYMENT_METHODS, type PaymentMethod } from "@/domain/types";
 import { useAction } from "@/hooks/use-action";
 import { fromFils } from "@/domain/money";
 import type { Database } from "@/lib/supabase/types";
@@ -51,7 +58,38 @@ export function ReceiptPreparation({
   const [collect, setCollect] = useState<string | null>(null);
   const [voidId, setVoidId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const rows = receipts.filter((r) => property === "all" || r.property_id === property);
+  const [bulkSel, setBulkSel] = useState<string[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkDate, setBulkDate] = useState(todayKuwait());
+  const [bulkMethod, setBulkMethod] = useState<PaymentMethod>("cheque");
+  const [bulkRef, setBulkRef] = useState("");
+  const [bulkNotes, setBulkNotes] = useState("");
+  const [bulkOk, setBulkOk] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState<string | null>(null);
+  const [showVoid, setShowVoid] = useState(false);
+  const allRows = receipts.filter((r) => property === "all" || r.property_id === property);
+  const voidCount = allRows.filter((r) => r.status === "void").length;
+  // Voided slips are neither owed nor collected; they are tucked away so a re-issued slip does not
+  // look like the same tenant listed twice. They stay one tap away.
+  const rows = allRows.filter((r) => showVoid || r.status !== "void");
+  const bulkReview = reviewBulkCollection(
+    bulkSel.flatMap((id) => {
+      const r = receipts.find((x) => x.id === id);
+      if (!r) return [];
+      const s = r.snapshot as Snap;
+      return [
+        {
+          id: r.id,
+          status: r.status,
+          amountFils: r.amount_fils,
+          tenantName: s.tenantName,
+          unitLabels: s.unitLabels,
+          documentNo: r.document_no,
+          periods: s.periods,
+        },
+      ];
+    }),
+  );
   const available = candidates.filter(
     (c) =>
       (property === "all" || c.propertyId === property) &&
@@ -146,6 +184,35 @@ export function ReceiptPreparation({
           )}
         </p>
       </Card>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Button
+          variant="secondary"
+          disabled={!rows.some((r) => r.status === "prepared")}
+          onClick={() =>
+            setBulkSel(rows.filter((r) => r.status === "prepared").map((r) => r.id))
+          }
+        >
+          {txt("تحديد كل المنتظر تحصيله", "Select all awaiting collection")}
+        </Button>
+        <Button
+          disabled={!bulkSel.length || bulkSel.length > 50}
+          onClick={() => {
+            setBulkOk(false);
+            setBulkMsg(null);
+            setBulkOpen(true);
+          }}
+        >
+          {txt("تحصيل مجمع للمحدد", "Combined collection for selected")}
+          {bulkSel.length ? ` (${bulkSel.length})` : ""}
+        </Button>
+        {voidCount > 0 && (
+          <Button variant="secondary" onClick={() => setShowVoid((v) => !v)}>
+            {showVoid
+              ? txt("إخفاء الوصولات الملغاة", "Hide voided receipts")
+              : txt(`إظهار الوصولات الملغاة (${voidCount})`, `Show voided receipts (${voidCount})`)}
+          </Button>
+        )}
+      </div>
       <div className="mb-4 flex flex-wrap gap-2">
         <Button
           disabled={!printed.length || printed.length > 100}
@@ -177,6 +244,19 @@ export function ReceiptPreparation({
           const s = r.snapshot as Snap;
           return (
             <Card key={r.id} className="flex flex-wrap items-center gap-4 p-4">
+              {r.status === "prepared" && (
+                <input
+                  aria-label={txt("تحديد للتحصيل المجمع ", "Select for combined collection ") + r.document_no}
+                  title={txt("تحصيل مجمع", "Combined collection")}
+                  type="checkbox"
+                  checked={bulkSel.includes(r.id)}
+                  onChange={(e) =>
+                    setBulkSel((v) =>
+                      e.target.checked ? [...v, r.id] : v.filter((id) => id !== r.id),
+                    )
+                  }
+                />
+              )}
               <input
                 aria-label={txt("اختيار الوصل ", "Select receipt ") + r.document_no}
                 type="checkbox"
@@ -236,6 +316,143 @@ export function ReceiptPreparation({
         contractId={selected?.contract_id ?? null}
         preparedReceipt={prepared}
       />
+      <Sheet
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        title={txt("مراجعة التحصيل المجمع", "Review combined collection")}
+        footer={
+          <Button
+            disabled={
+              !bulkOk ||
+              !bulkReview.collectable.length ||
+              bulkReview.skipped.length > 0 ||
+              (bulkMethod === "cheque" && !bulkRef.trim())
+            }
+            loading={pending}
+            onClick={() =>
+              exec(
+                () =>
+                  collectPreparedReceipts({
+                    receiptIds: bulkReview.collectable.map((r) => r.id),
+                    method: bulkMethod,
+                    receivedAt: bulkDate,
+                    reference: bulkRef.trim() || null,
+                    notes: bulkNotes.trim() || null,
+                  }),
+                {
+                  onSuccess: (res) => {
+                    const failed = res.filter((x) => !x.ok);
+                    router.refresh();
+                    if (failed.length === 0) {
+                      setBulkOpen(false);
+                      setBulkSel([]);
+                    } else {
+                      setBulkSel(failed.map((x) => x.id));
+                      setBulkMsg(
+                        txt(
+                          `تم تحصيل ${res.length - failed.length} من ${res.length}. لم يتم: ${failed.map((x) => x.documentNo).join("، ")}. راجع الوصولات قبل المحاولة مرة أخرى.`,
+                          `Collected ${res.length - failed.length} of ${res.length}. Not collected: ${failed.map((x) => x.documentNo).join(", ")}. Check the receipts before retrying.`,
+                        ),
+                      );
+                    }
+                  },
+                },
+              )
+            }
+          >
+            {txt("تأكيد وتسجيل التحصيل", "Confirm and record collection")}
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-label-2 text-sm">
+            {txt(
+              "يسجل دفعة مستقلة لكل وصل بنفس الطريقة المعتادة للتحصيل الفردي (نفس الصلاحيات والسجل). المبلغ هو مبلغ كل وصل كما هو.",
+              "Records one payment per receipt, the same way as a single collection (same permissions and audit trail). Each receipt is collected at its own amount.",
+            )}
+          </p>
+          {bulkReview.mixedTenants && (
+            <p className="text-red-text text-sm font-semibold">
+              {txt(
+                `تنبيه: المحدد يشمل أكثر من مستأجر (${bulkReview.tenantNames.join("، ")}). تأكد أنها دفعة واحدة.`,
+                `Warning: the selection includes more than one tenant (${bulkReview.tenantNames.join(", ")}). Make sure this is one payment.`,
+              )}
+            </p>
+          )}
+          {bulkReview.skipped.length > 0 && (
+            <p className="text-red-text text-sm font-semibold">
+              {txt(
+                "بعض الوصولات المحددة لم تعد بانتظار التحصيل. أغلق وأعد التحديد.",
+                "Some selected receipts are no longer awaiting collection. Close and reselect.",
+              )}
+            </p>
+          )}
+          <table className="w-full text-sm">
+            <tbody>
+              {bulkReview.collectable.map((r) => (
+                <tr key={r.id} className="border-b">
+                  <td className="py-2">
+                    <bdi>{r.documentNo}</bdi>
+                  </td>
+                  <td className="py-2">{r.unitLabels}</td>
+                  <td className="py-2">{r.tenantName}</td>
+                  <td className="py-2 text-end">{fromFils(r.amountFils)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td colSpan={3} className="py-2 font-semibold">
+                  {txt("الإجمالي", "Total")} ({bulkReview.collectable.length})
+                </td>
+                <td className="py-2 text-end font-semibold">{fromFils(bulkReview.totalFils)}</td>
+              </tr>
+            </tbody>
+          </table>
+          <Field label={txt("تاريخ التحصيل", "Collection date")} htmlFor="bulk-date">
+            <Input
+              id="bulk-date"
+              type="date"
+              value={bulkDate}
+              onChange={(e) => e.target.value && setBulkDate(e.target.value)}
+            />
+          </Field>
+          <Field label={txt("طريقة الدفع", "Payment method")} htmlFor="bulk-method">
+            <Select
+              id="bulk-method"
+              value={bulkMethod}
+              onChange={(e) => setBulkMethod(e.target.value as PaymentMethod)}
+            >
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field
+            label={
+              bulkMethod === "cheque"
+                ? txt("رقم الشيك (مطلوب)", "Cheque number (required)")
+                : txt("المرجع (اختياري)", "Reference (optional)")
+            }
+            htmlFor="bulk-ref"
+          >
+            <Input id="bulk-ref" value={bulkRef} onChange={(e) => setBulkRef(e.target.value)} />
+          </Field>
+          <Field label={txt("ملاحظات (اختياري)", "Notes (optional)")} htmlFor="bulk-notes">
+            <Input id="bulk-notes" value={bulkNotes} onChange={(e) => setBulkNotes(e.target.value)} />
+          </Field>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={bulkOk} onChange={(e) => setBulkOk(e.target.checked)} />
+            <span>
+              {txt(
+                `أؤكد تسجيل ${bulkReview.collectable.length} دفعة بإجمالي ${fromFils(bulkReview.totalFils)} د.ك`,
+                `I confirm recording ${bulkReview.collectable.length} payments totalling ${fromFils(bulkReview.totalFils)} KWD`,
+              )}
+            </span>
+          </label>
+          {bulkMsg && <p className="text-red-text text-sm font-semibold">{bulkMsg}</p>}
+        </div>
+      </Sheet>
       <Sheet
         open={!!voidId}
         onOpenChange={(o) => !o && setVoidId(null)}
