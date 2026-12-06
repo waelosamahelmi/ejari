@@ -162,3 +162,18 @@ describe("statement hides old/duplicate contracts that never received a payment"
     expect(s.hiddenSuperseded.filter((h) => h.mergedIntoContractNo)).toHaveLength(0);
   });
 });
+
+describe("same tenant on the same unit under two contracts that cannot be merged", () => {
+  it("keeps both rows with their amounts and labels each with the other contract number", () => {
+    const clean = monthlyStatement(new Index(base), propertyId, period);
+    // Old contract of the same tenant that has its own charge this month and no payment: not foldable.
+    const s = monthlyStatement(new Index(withOld("terminated", false, true)), propertyId, period);
+    expect(s.rows).toHaveLength(clean.rows.length + 1);
+    expect(s.totals.rentFils).toBeGreaterThan(clean.totals.rentFils);
+    const dup = s.rows.filter((r) => r.sameTenantOtherContractNos?.length);
+    expect(dup).toHaveLength(2);
+    expect(dup.map((r) => r.contractNo).sort()).toContain("R-OLD-1");
+    expect(dup.find((r) => r.contractNo === "R-OLD-1")!.sameTenantOtherContractNos).toEqual([live.contractNo]);
+    expect(clean.rows.every((r) => !r.sameTenantOtherContractNos)).toBe(true);
+  });
+});
