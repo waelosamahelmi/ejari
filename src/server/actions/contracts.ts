@@ -9,6 +9,11 @@ import { z } from "zod";
 import { can } from "@/lib/permissions";
 import { resolveTerminationVoids, terminationVoidReason } from "@/domain/termination-voids";
 import {
+  cancellableCurrentDues,
+  resolveTerminationDues,
+  terminationDueReason,
+} from "@/domain/termination-dues";
+import {
   contractDraftSchema,
   addDepositSchema,
   discountSchema,
@@ -822,6 +827,8 @@ export async function terminateContract(
     /** Opt-in: payments / prepared receipts of this contract to void, chosen and confirmed by the user. */
     voidPaymentIds?: string[];
     voidReceiptIds?: string[];
+    /** Opt-in: unpaid current-month rent charge(s) of this contract to cancel, chosen and confirmed by the user. */
+    voidDueChargeIds?: string[];
   },
 ) {
   return run(async () => {
@@ -867,6 +874,36 @@ export async function terminateContract(
     if (!c || !canPerform(c.status as ContractStatus, "terminate"))
       throw new ActionError("invalid_transition");
     const lastPeriod = periodOf(d.moveOutDate);
+    // Opt-in cancel of the unpaid current-month rent: validated BEFORE changing anything.
+    const reqDues = z
+      .array(z.string().uuid())
+      .max(50)
+      .parse(input.voidDueChargeIds ?? []);
+    let dueVoid = { chargeIds: [] as string[], totalFils: 0 };
+    if (reqDues.length) {
+      await requireActionContext("void_payment");
+      const { data: bal, error: be } = await db
+        .from("v_charge_balances")
+        .select("charge_id, period, kind, amount_fils, outstanding_fils")
+        .eq("contract_id", id);
+      if (be) throw be;
+      try {
+        dueVoid = resolveTerminationDues(
+          (bal ?? []).map((b) => ({
+            id: b.charge_id!,
+            kind: b.kind!,
+            period: b.period!,
+            amountFils: Number(b.amount_fils),
+            outstandingFils: Number(b.outstanding_fils),
+          })),
+          periodOf(todayKuwait()),
+          lastPeriod,
+          reqDues,
+        );
+      } catch {
+        throw new ActionError("validation");
+      }
+    }
     const { data: future } = await db
       .from("charges")
       .select("id")
@@ -882,6 +919,17 @@ export async function terminateContract(
         .update({ voided: true, void_reason: `terminated ${d.moveOutDate}` })
         .in("id", futureIds);
       if (v.error) throw v.error;
+    }
+    if (dueVoid.chargeIds.length) {
+      // Fully unpaid (validated above), so there are no allocations to release. Kept on record with a reason.
+      const dv = await db
+        .from("charges")
+        .update({
+          voided: true,
+          void_reason: terminationDueReason(d.reason, d.moveOutDate),
+        })
+        .in("id", dueVoid.chargeIds);
+      if (dv.error) throw dv.error;
     }
     const upd = await db
       .from("contracts")
@@ -979,6 +1027,8 @@ export async function terminateContract(
       voidedPayments: toVoid.paymentIds.length,
       voidedReceipts: toVoid.receiptIds.length,
       voidedFils: toVoid.totalFils,
+      voidedDues: dueVoid.chargeIds.length,
+      voidedDueFils: dueVoid.totalFils,
       clearanceId: clearance.id,
       depositAppliedFils: settle.depositAppliedFils,
       refundFils: settle.refundFils,
@@ -987,12 +1037,16 @@ export async function terminateContract(
 }
 
 /** What «إلغاء التحصيلات المرتبطة» would void for this contract; shown before the user confirms. */
-export async function listTerminationVoidCandidates(id: string) {
+export async function listTerminationVoidCandidates(id: string, moveOutDate?: string) {
   return run(async () => {
     const ctx = await requireActionContext("manage_contracts");
     z.string().uuid().parse(id);
     const db = await supabaseServer();
-    const [pp, rr] = await Promise.all([
+    const [bal, pp, rr] = await Promise.all([
+      db
+        .from("v_charge_balances")
+        .select("charge_id, period, kind, amount_fils, outstanding_fils")
+        .eq("contract_id", id),
       db
         .from("payments")
         .select("id, amount_fils, received_at, receipt_no, system_no, voided")
@@ -1006,11 +1060,27 @@ export async function listTerminationVoidCandidates(id: string) {
         .eq("status", "prepared")
         .order("period"),
     ]);
+    if (bal.error) throw bal.error;
     if (pp.error) throw pp.error;
     if (rr.error) throw rr.error;
     const canVoid = can(ctx.role, "void_payment") && can(ctx.role, "record_payment");
+    const moveOutPeriod = periodOf(z.string().date().catch(todayKuwait()).parse(moveOutDate));
+    const dues = can(ctx.role, "void_payment")
+      ? cancellableCurrentDues(
+          (bal.data ?? []).map((b) => ({
+            id: b.charge_id!,
+            kind: b.kind!,
+            period: b.period!,
+            amountFils: Number(b.amount_fils),
+            outstandingFils: Number(b.outstanding_fils),
+          })),
+          periodOf(todayKuwait()),
+          moveOutPeriod,
+        )
+      : [];
     return {
       canVoid,
+      dues: dues.map((x) => ({ id: x.id, period: x.period, amountFils: x.amountFils })),
       payments: (pp.data ?? []).map((p) => ({
         id: p.id,
         no: p.system_no ?? p.receipt_no ?? "",
