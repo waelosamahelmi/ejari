@@ -43,10 +43,50 @@ describe("statement hides old/duplicate contracts that never received a payment"
     expect(s.totals.arrearsFils).toBeGreaterThan(clean.totals.arrearsFils);
   });
 
-  it("keeps an unpaid old contract of the same tenant visible", () => {
-    const s = monthlyStatement(new Index(withOld("ended", false, true)), propertyId, period);
+  it("keeps an unpaid old contract of the same tenant visible when nothing bills the month instead", () => {
+    const ds = withOld("ended", false, true);
+    const noSuccessor = { ...ds, contracts: ds.contracts.filter((c) => c.id !== live.id) };
+    const s = monthlyStatement(new Index(noSuccessor), propertyId, period);
     expect(s.hiddenSuperseded).toHaveLength(0);
-    expect(s.totals.arrearsFils).toBeGreaterThan(clean.totals.arrearsFils);
+    expect(s.rows.some((r) => r.contractNo === "R-OLD-1")).toBe(true);
+  });
+
+  it("hides an unpaid terminated contract replaced by one live contract of the same tenant and units, and lists the amount left out", () => {
+    const s = monthlyStatement(new Index(withOld("terminated", false, true)), propertyId, period);
+    expect(s.rows).toHaveLength(clean.rows.length);
+    expect(s.rows.some((r) => r.contractNo === "R-OLD-1")).toBe(false);
+    expect(s.hiddenSuperseded).toHaveLength(1);
+    expect(s.hiddenSuperseded[0]).toMatchObject({
+      contractNo: "R-OLD-1",
+      replacedByContractNo: live.contractNo,
+    });
+    expect(s.hiddenSuperseded[0]!.excludedDueFils).toBeGreaterThan(0);
+    expect(s.totals.rentFils).toBe(clean.totals.rentFils);
+  });
+
+  it("keeps it visible when the old contract also carries an unpaid earlier month", () => {
+    const ds = withOld("terminated", false, true);
+    const prev = { ...ds.charges.find((c) => c.id === "old-charge")!, id: "old-prev", period: "2026-07", dueDate: "2026-07-01" };
+    const s = monthlyStatement(new Index({ ...ds, charges: [...ds.charges, prev] }), propertyId, period);
+    expect(s.hiddenSuperseded).toHaveLength(0);
+    expect(s.rows.some((r) => r.contractNo === "R-OLD-1")).toBe(true);
+  });
+
+  it("keeps it visible when two live contracts of the same tenant and units could be the successor", () => {
+    const ds = withOld("terminated", false, true);
+    const second = { ...live, id: "live-2", contractNo: "R-LIVE-2" };
+    const ch = ds.charges.find((c) => c.contractId === live.id && c.period === period)!;
+    const s = monthlyStatement(
+      new Index({ ...ds, contracts: [...ds.contracts, second], charges: [...ds.charges, { ...ch, id: "live-2-ch", contractId: "live-2" }] }),
+      propertyId,
+      period,
+    );
+    expect(s.hiddenSuperseded.filter((h) => h.replacedByContractNo)).toHaveLength(0);
+  });
+
+  it("keeps an unpaid old contract of a different tenant visible", () => {
+    const s = monthlyStatement(new Index(withOld("terminated", false, false)), propertyId, period);
+    expect(s.hiddenSuperseded).toHaveLength(0);
   });
 
   it("hides a replaced old contract that owes nothing (no charges) and lists it in the note", () => {
@@ -164,15 +204,14 @@ describe("statement hides old/duplicate contracts that never received a payment"
 });
 
 describe("same tenant on the same unit under two contracts that cannot be merged", () => {
-  it("keeps both rows with their amounts and labels each with the other contract number", () => {
+  it("keeps both rows with their amounts and labels each when the old contract carries a payment", () => {
     const clean = monthlyStatement(new Index(base), propertyId, period);
-    // Old contract of the same tenant that has its own charge this month and no payment: not foldable.
-    const s = monthlyStatement(new Index(withOld("terminated", false, true)), propertyId, period);
+    // Old contract with its own charge this month AND a payment: not foldable, not hideable.
+    const s = monthlyStatement(new Index(withOld("terminated", true, true)), propertyId, period);
     expect(s.rows).toHaveLength(clean.rows.length + 1);
     expect(s.totals.rentFils).toBeGreaterThan(clean.totals.rentFils);
     const dup = s.rows.filter((r) => r.sameTenantOtherContractNos?.length);
     expect(dup).toHaveLength(2);
-    expect(dup.map((r) => r.contractNo).sort()).toContain("R-OLD-1");
     expect(dup.find((r) => r.contractNo === "R-OLD-1")!.sameTenantOtherContractNos).toEqual([live.contractNo]);
     expect(clean.rows.every((r) => !r.sameTenantOtherContractNos)).toBe(true);
   });
