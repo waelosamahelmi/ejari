@@ -208,6 +208,24 @@ export function ContractDetailView({
       cancelled = true;
     };
   }, [sheet, c.id]);
+  const [dueCands, setDueCands] = useState<VoidCands["dues"]>([]);
+  const [dueOn, setDueOn] = useState(false);
+  const [dueConfirmed, setDueConfirmed] = useState(false);
+  useEffect(() => {
+    if (sheet !== "terminate") return;
+    setDueOn(false);
+    setDueConfirmed(false);
+    let cancelled = false;
+    void listTerminationVoidCandidates(c.id, moveOut)
+      .then((r) => {
+        if (!cancelled && r.ok) setDueCands(r.data.dues);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [sheet, c.id, moveOut]);
+  const dueTotal = dueCands.reduce((a, d) => a + d.amountFils, 0);
   const voidCount = voidCands ? voidCands.payments.length + voidCands.receipts.length : 0;
   const voidTotal = voidCands
     ? voidCands.payments.reduce((a, p) => a + p.amountFils, 0) +
@@ -900,7 +918,9 @@ export function ContractDetailView({
             size="lg"
             variant="destructive"
             loading={pending}
-            disabled={!reason.trim() || !quote || (voidOn && !voidConfirmed)}
+            disabled={
+              !reason.trim() || !quote || (voidOn && !voidConfirmed) || (dueOn && !dueConfirmed)
+            }
             onClick={() =>
               exec(
                 () =>
@@ -913,6 +933,9 @@ export function ContractDetailView({
                           voidPaymentIds: voidCands.payments.map((p) => p.id),
                           voidReceiptIds: voidCands.receipts.map((r) => r.id),
                         }
+                      : {}),
+                    ...(dueOn && dueConfirmed && dueCands.length
+                      ? { voidDueChargeIds: dueCands.map((d) => d.id) }
                       : {}),
                   }),
                 {
@@ -1018,6 +1041,50 @@ export function ContractDetailView({
                     onChange={(e) => setVoidConfirmed(e.target.checked)}
                   />
                   <span>{t("terminate.voidConfirm", { count: voidCount })}</span>
+                </label>
+              )}
+            </GroupedSection>
+          )}
+          {dueCands.length > 0 && (
+            <GroupedSection>
+              <ListRow
+                title={t("terminate.dueToggle")}
+                subtitle={t("terminate.dueHint")}
+                trailing={
+                  <Toggle
+                    checked={dueOn}
+                    onCheckedChange={(v) => {
+                      setDueOn(v);
+                      setDueConfirmed(false);
+                    }}
+                    ariaLabel={t("terminate.dueToggle")}
+                  />
+                }
+              />
+              {dueOn &&
+                dueCands.map((d) => (
+                  <ListRow
+                    key={d.id}
+                    title={t("terminate.dueRow")}
+                    subtitle={d.period}
+                    trailing={<span className="num">{money(d.amountFils)}</span>}
+                  />
+                ))}
+              {dueOn && (
+                <ListRow
+                  title={t("terminate.dueTotal")}
+                  trailing={<span className="num font-semibold text-red-text">{money(dueTotal)}</span>}
+                />
+              )}
+              {dueOn && (
+                <label className="flex items-start gap-3 px-4 py-3 text-[14px]">
+                  <input
+                    type="checkbox"
+                    className="mt-1 size-4"
+                    checked={dueConfirmed}
+                    onChange={(e) => setDueConfirmed(e.target.checked)}
+                  />
+                  <span>{t("terminate.dueConfirm", { amount: money(dueTotal) })}</span>
                 </label>
               )}
             </GroupedSection>
