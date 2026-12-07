@@ -9,7 +9,6 @@ import {
 } from "@/components/print/receipt-sheets";
 import { PaymentReceiptDocument } from "@/components/print/payment-receipt";
 import { PrintToolbar } from "@/components/print/print-toolbar";
-import { chargeBreakdown, type SlipBreakdown } from "@/domain/slip-breakdown";
 
 export async function generateMetadata({
   searchParams,
@@ -76,40 +75,6 @@ export default async function PrintReceipt({
       (p.payment_allocations ?? []).map((a) => (a.charges as unknown as { period: string }).period),
     ),
   ].sort();
-  // Read-only: explain the covered periods (rent, discount, paid, remaining). Shown on the
-  // receipt only when a discount applies; the receipt's own amount is never touched.
-  let breakdown: SlipBreakdown | null = null;
-  if (periods.length) {
-    const { data: ch } = await db
-      .from("v_charge_balances")
-      .select("charge_id, amount_fils, allocated_fils, adjusted_fils, outstanding_fils")
-      .eq("contract_id", p.contract_id)
-      .in("period", periods);
-    const charges = (ch ?? []).map((x) => ({
-      id: x.charge_id!,
-      amountFils: x.amount_fils!,
-      allocatedFils: x.allocated_fils!,
-      adjustedFils: x.adjusted_fils!,
-      outstandingFils: x.outstanding_fils!,
-    }));
-    if (charges.length) {
-      const { data: adj } = await db
-        .from("adjustments")
-        .select("charge_id, kind, amount_fils")
-        .in(
-          "charge_id",
-          charges.map((x) => x.id),
-        );
-      breakdown = chargeBreakdown(
-        charges,
-        (adj ?? []).map((a) => ({
-          chargeId: a.charge_id,
-          kind: a.kind,
-          amountFils: a.amount_fils,
-        })),
-      );
-    }
-  }
   const body = (
     <>
       <PaymentReceiptDocument
@@ -125,7 +90,6 @@ export default async function PrintReceipt({
             null,
           periods,
           collectorName: collector?.display_name ?? null,
-          breakdown,
           contract: c,
         }}
       />
