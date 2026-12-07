@@ -52,7 +52,6 @@ export default async function PrintContract({
           ownerName={parties.owner.name}
           tenantName={parties.tenant.name}
           coTenantNames={parties.coTenants.map((t) => t.name)}
-          discounts={doc.discounts}
         />
       </div>
     </>
