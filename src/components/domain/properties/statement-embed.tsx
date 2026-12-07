@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { PeriodStatusPill } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMoney } from "@/components/shell/prefs-context";
+import { fromFils } from "@/domain/money";
 import { getStatement } from "@/server/actions/statements";
 import { formatDate } from "@/domain/dates";
 import type { MonthlyStatement, StatementRow } from "@/domain/reports";
@@ -185,14 +186,18 @@ export function StatementEmbed({
                 .map((h) =>
                   h.mergedIntoContractNo
                     ? `${h.contractNo} · ${h.unitLabels} (مدمج في العقد ${h.mergedIntoContractNo}: دفعاته ومستحقاته ضمن صفه)`
-                    : `${h.contractNo} · ${h.unitLabels}`,
+                    : h.replacedByContractNo
+                      ? `${h.contractNo} · ${h.unitLabels} (حلّ محله العقد ${h.replacedByContractNo}${h.excludedDueFils ? `، مبلغ غير مدرج ${fromFils(h.excludedDueFils)}` : ""})`
+                      : `${h.contractNo} · ${h.unitLabels}`,
                 )
                 .join("، ")}. لم يُحذف أي شيء.`
             : `${s.hiddenSuperseded.length} old or duplicate contract(s) replaced by another contract are hidden: ${s.hiddenSuperseded
                 .map((h) =>
                   h.mergedIntoContractNo
                     ? `${h.contractNo} · ${h.unitLabels} (merged into ${h.mergedIntoContractNo}: its receipts and arrears are on that row)`
-                    : `${h.contractNo} · ${h.unitLabels}`,
+                    : h.replacedByContractNo
+                      ? `${h.contractNo} · ${h.unitLabels} (replaced by ${h.replacedByContractNo}${h.excludedDueFils ? `, amount left out ${fromFils(h.excludedDueFils)}` : ""})`
+                      : `${h.contractNo} · ${h.unitLabels}`,
                 )
                 .join(", ")}. Nothing was deleted.`}
         </p>
