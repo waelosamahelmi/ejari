@@ -74,7 +74,9 @@ export class AllocationError extends Error {
       | "exceeds_outstanding"
       | "exceeds_payment"
       | "negative"
-      | "payment_period_gap",
+      | "payment_period_gap"
+      | "advance_not_allowed"
+      | "void_breaks_order",
     message: string,
   ) {
     super(message);
@@ -171,4 +173,47 @@ export function assertChronologicalAllocation(
     .at(-1);
   if (latest && charges.some((c) => c.period < latest && c.outstandingFils > (paid.get(c.id) ?? 0)))
     throw new AllocationError("payment_period_gap", "Earlier unpaid months must be paid first");
+}
+
+/**
+ * Default (FIFO) collection never reaches into a month that has not started. If the amount is more
+ * than what is due up to the current month (e.g. a second press of "pay"), it is rejected instead
+ * of silently paying next month. Paying ahead on purpose stays possible through "choose months".
+ */
+export function assertNoFutureAllocation(
+  charges: readonly OpenCharge[],
+  result: AllocationResult,
+  currentPeriod: Period,
+): void {
+  const byId = new Map(charges.map((c) => [c.id, c]));
+  if (result.allocations.some((a) => (byId.get(a.chargeId)?.period ?? "") > currentPeriod))
+    throw new AllocationError(
+      "advance_not_allowed",
+      "Amount is more than what is due; it would pay a later month",
+    );
+}
+
+/**
+ * Cancelling a payment must not leave an earlier month unpaid while a later month stays paid.
+ * `removed` are the allocations of the payment being cancelled; `remaining` are the allocations
+ * of every other live payment of the same contract; `chargePeriods` maps charge id to period.
+ */
+export function assertVoidKeepsOrder(
+  removed: readonly AllocationLine[],
+  remaining: readonly AllocationLine[],
+  chargePeriods: ReadonlyMap<string, Period>,
+): void {
+  const earliest = removed
+    .map((a) => chargePeriods.get(a.chargeId))
+    .filter((p): p is Period => !!p)
+    .sort()[0];
+  if (!earliest) return;
+  const laterPaid = remaining.some(
+    (a) => a.amountFils > 0 && (chargePeriods.get(a.chargeId) ?? "") > earliest,
+  );
+  if (laterPaid)
+    throw new AllocationError(
+      "void_breaks_order",
+      "A later month is paid; cancel the later payment first",
+    );
 }
