@@ -127,7 +127,9 @@ export function StatementPrint({
             .map((h) =>
               h.mergedIntoContractNo
                 ? `${h.contractNo} · ${h.unitLabels} (دفعاته ومستحقاته مدرجة ضمن العقد ${h.mergedIntoContractNo})`
-                : `${h.contractNo} · ${h.unitLabels}`,
+                : h.replacedByContractNo
+                  ? `${h.contractNo} · ${h.unitLabels} (حلّ محله العقد ${h.replacedByContractNo})`
+                  : `${h.contractNo} · ${h.unitLabels}`,
             )
             .join("، ")}
         </p>
