@@ -82,9 +82,24 @@ export function StatementPrint({
               <td className="num text-center">{formatDate(r.lastPaymentDate)}</td>
               <td className="num text-center">{r.vacant ? "" : fromFils(r.arrearsFils)}</td>
               <td className="text-[8.5pt]">
-                {r.notes
-                  .map((n) => (n === "free" ? labels.free : n === "notice" ? labels.notice : n))
-                  .join(" · ")}
+                {[
+                  ...r.notes.map((n) =>
+                    n === "free" ? labels.free : n === "notice" ? labels.notice : n,
+                  ),
+                  ...(r.sameTenantOtherContractNos?.length
+                    ? [
+                        `عقد ${r.contractNo ?? ""}${
+                          r.contractStatus === "terminated"
+                            ? " (مفسوخ)"
+                            : r.contractStatus === "ended"
+                              ? " (منتهي)"
+                              : r.contractStatus === "renewed"
+                                ? " (مجدد)"
+                                : ""
+                        } · نفس المستأجر في عقد آخر ${r.sameTenantOtherContractNos.join("، ")}`,
+                      ]
+                    : []),
+                ].join(" · ")}
               </td>
             </tr>
           ))}
