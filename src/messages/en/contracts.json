@@ -200,7 +200,8 @@
     "activate": "Activate",
     "end": "End contract",
     "deleteDraft": "Delete draft",
-    "cancelDeposit": "Cancel security deposit"
+    "cancelDeposit": "Cancel security deposit",
+    "delete": "Delete contract (entered by mistake)"
   },
   "notice": {
     "title": "Record notice to vacate",
@@ -295,5 +296,32 @@
     "confirm": "The deposit ({amount}) will be cleared from the contract so you can add the correct amount. Nothing is deleted: amount and reason stay in the contract notes and audit log.",
     "reason": "Reason for cancelling (required)",
     "done": "Deposit cancelled. You can now add the correct deposit."
+  },
+  "deleteContract": {
+    "title": "Delete contract",
+    "intro": "This removes contract {no} completely, as if it was never entered: its unpaid generated charges are removed and the unit becomes free again. It cannot be undone. Who deleted it and why is kept in the audit log.",
+    "counts": "{charges} unpaid charge(s) and {units} unit link(s) will be removed.",
+    "reason": "Reason (required)",
+    "typeNo": "Type the contract number {no} to confirm",
+    "confirmBox": "I understand this contract and its charges will be permanently deleted.",
+    "confirm": "Delete permanently",
+    "done": "Contract deleted",
+    "checking": "Checking...",
+    "blockedTitle": "This contract can't be deleted",
+    "blockedIntro": "Deleting is only for a contract entered by mistake that never had any money movement. This one has records that must be kept, so use «Terminate» instead:",
+    "blockers": {
+      "status": "Its status doesn't allow deletion (drafts have their own delete; terminated and renewed contracts are kept).",
+      "payments": "It has payments (including cancelled ones).",
+      "receipts": "It has collection receipts or slips.",
+      "allocations": "Payments are allocated to its charges.",
+      "adjustments": "It has adjustments, waivers or discounts applied.",
+      "discounts": "It has rent discounts.",
+      "manualCharges": "It has manually added charges or penalties.",
+      "deposit": "It has a security deposit. If it was entered by mistake, cancel the deposit first.",
+      "legal": "It has a legal case.",
+      "renewal": "It was renewed into another contract.",
+      "clearance": "A clearance was issued for it."
+    },
+    "checkFailed": "Couldn't check this contract. Try again."
   }
 }
