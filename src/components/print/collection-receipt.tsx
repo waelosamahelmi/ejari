@@ -2,7 +2,6 @@ import type React from "react";
 import { fromFils, splitDinarFils } from "@/domain/money";
 import { formatDate, formatPeriod, periodStart } from "@/domain/dates";
 import { tafqeetKWD, wordsEN } from "@/domain/tafqeet";
-import type { SlipBreakdown } from "@/domain/slip-breakdown";
 
 /**
  * Prepared collection slip (A5 / half A4). Fixed bilingual (Arabic + English) document labels,
@@ -14,7 +13,6 @@ export function CollectionReceipt({
   amount,
   snapshot,
   status,
-  breakdown,
 }: {
   number: string;
   amount: number;
@@ -26,8 +24,6 @@ export function CollectionReceipt({
     periods: string[];
   };
   status: string;
-  /** Rent, discount, paid and due behind the amount; omitted when it cannot be shown consistently. */
-  breakdown?: SlipBreakdown | null;
   lang?: "ar" | "en";
 }) {
   const row = (ar: string, en: string, value: React.ReactNode) => (
@@ -130,35 +126,6 @@ export function CollectionReceipt({
               </span>
             </>,
           )}
-          {breakdown &&
-            row(
-              "تفصيل المبلغ",
-              "Breakdown",
-              <span className="num block text-[9.5pt] leading-5">
-                <span className="block">
-                  الإيجار والرسوم / Charges: <strong>{fromFils(breakdown.chargesFils)}</strong>
-                  {breakdown.discountFils > 0 && (
-                    <>
-                      {" · "}الخصم / Discount: <strong>{fromFils(breakdown.discountFils)}</strong>
-                    </>
-                  )}
-                  {breakdown.otherAdjustmentsFils > 0 && (
-                    <>
-                      {" · "}تسويات / Adjustments:{" "}
-                      <strong>{fromFils(breakdown.otherAdjustmentsFils)}</strong>
-                    </>
-                  )}
-                  {breakdown.paidFils > 0 && (
-                    <>
-                      {" · "}المسدد / Paid: <strong>{fromFils(breakdown.paidFils)}</strong>
-                    </>
-                  )}
-                </span>
-                <span className="block">
-                  المطلوب / Amount due: <strong>{fromFils(breakdown.dueFils)} KWD</strong>
-                </span>
-              </span>,
-            )}
         </tbody>
       </table>
       <div className="mt-4 flex justify-between text-[10.5pt]">
