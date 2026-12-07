@@ -7,6 +7,8 @@ import { run } from "@/server/action";
 import {
   allocateFIFO,
   assertChronologicalAllocation,
+  assertNoFutureAllocation,
+  assertVoidKeepsOrder,
   allocateManual,
   allocateToPeriods,
   type OpenCharge,
@@ -254,6 +256,8 @@ export async function recordPayment(input: RecordPaymentInput) {
               d.allocation.lines.filter((l) => l.amountFils > 0),
             );
     assertChronologicalAllocation(open, result);
+    if (d.allocation.mode === "fifo")
+      assertNoFutureAllocation(open, result, periodOf(todayKuwait()));
     const { data: pay, error } = await db
       .from("payments")
       .insert({
@@ -365,6 +369,35 @@ export async function voidPayment(id: string, reason: string) {
     await requireActionContext("void_payment");
     if (!reason.trim()) throw new ActionError("validation");
     const db = await supabaseServer();
+    // Cancelling an earlier month's payment while a later month stays paid would show a later
+    // month as collected and an earlier one as not. Refuse; the later payment is cancelled first.
+    const { data: pay } = await db
+      .from("payments")
+      .select("contract_id, payment_allocations(charge_id, amount_fils)")
+      .eq("id", id)
+      .eq("voided", false)
+      .maybeSingle();
+    if (pay) {
+      const { data: others } = await db
+        .from("payments")
+        .select("payment_allocations(charge_id, amount_fils)")
+        .eq("contract_id", pay.contract_id)
+        .eq("voided", false)
+        .neq("id", id);
+      const toLines = (rows: { charge_id: string; amount_fils: number }[] | null | undefined) =>
+        (rows ?? []).map((a) => ({ chargeId: a.charge_id, amountFils: a.amount_fils }));
+      const removed = toLines(pay.payment_allocations);
+      const remaining = (others ?? []).flatMap((o) => toLines(o.payment_allocations));
+      const ids = [...new Set([...removed, ...remaining].map((a) => a.chargeId))];
+      if (removed.length && remaining.length && ids.length) {
+        const { data: chs } = await db.from("charges").select("id, period").in("id", ids);
+        assertVoidKeepsOrder(
+          removed,
+          remaining,
+          new Map((chs ?? []).map((c) => [c.id, c.period])),
+        );
+      }
+    }
     const { error } = await db.rpc("void_payment", { p_payment: id, p_reason: reason.trim() });
     if (error) throw error;
     reval();
