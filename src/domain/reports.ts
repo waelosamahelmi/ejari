@@ -305,6 +305,10 @@ export interface HiddenSupersededContract {
   mergedIntoContractNo?: string;
   collectedFils?: Fils;
   arrearsFils?: Fils;
+  /** Set when a live contract of the same tenant on the same units bills this period instead. */
+  replacedByContractNo?: string;
+  /** This period's unpaid amount of the hidden contract (not in the totals; shown in the screen note). */
+  excludedDueFils?: Fils;
 }
 
 /** Splits this month's receipts of a contract into current / previous / next. */
@@ -458,6 +462,33 @@ export function monthlyStatement(
     );
   };
 
+  // A terminated / ended contract of the SAME tenant on EXACTLY the same units, replaced by ONE live
+  // contract that bills this period. The old contract has no payment at all and no debt from earlier
+  // periods; its only open amount is this month's charge for the same unit-month the successor now
+  // bills. Showing both prints the unit twice (and the month charged twice), so the old row is left
+  // out of the rows and totals, and the amount it left out is listed in the note. Display only.
+  // Anything else (any payment, earlier unpaid periods, another tenant, two possible successors)
+  // stays visible.
+  const replacedBySuccessor = (c: (typeof contracts)[number]) => {
+    if (isLive(c.status) || c.status === "draft") return null;
+    const l = idx.ledger(c.id);
+    if (l.payments.some((p) => !p.voided)) return null;
+    if (arrearsAsOf(l, addDays(periodStart(period), -1)) > 0) return null;
+    if (l.charges.some((ch) => !ch.voided && ch.period < period && ch.amountFils > 0)) return null;
+    const successors = contracts.filter(
+      (o) =>
+        o.id !== c.id &&
+        isLive(o.status) &&
+        coversPeriod(o, period) &&
+        o.tenantId === c.tenantId &&
+        sameUnitSet(o.unitIds, c.unitIds) &&
+        idx
+          .ledger(o.id)
+          .charges.some((ch) => !ch.voided && ch.period === period && ch.amountFils > 0),
+    );
+    return successors.length === 1 ? successors[0]! : null;
+  };
+
   for (const c of contracts) {
     const foldedInto = foldIntoReplacement.get(c.id);
     if (foldedInto) {
@@ -479,6 +510,27 @@ export function monthlyStatement(
         mergedIntoContractNo: foldedInto.contractNo,
         collectedFils: fr.collected,
         arrearsFils: arrearsAsOf(l, to),
+      });
+      continue;
+    }
+    const successor = replacedBySuccessor(c);
+    if (successor) {
+      const l = idx.ledger(c.id);
+      hiddenSuperseded.push({
+        contractId: c.id,
+        contractNo: c.contractNo,
+        unitLabels: c.unitIds
+          .map((id) => idx.unitById.get(id))
+          .filter((u): u is RUnit => !!u)
+          .map(showLabel)
+          .join(", "),
+        status: c.status,
+        rentFils: sumBy(
+          l.charges.filter((ch) => !ch.voided && ch.period === period),
+          (ch) => ch.amountFils,
+        ),
+        replacedByContractNo: successor.contractNo,
+        excludedDueFils: arrearsAsOf(l, to),
       });
       continue;
     }
