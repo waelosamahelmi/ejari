@@ -1188,18 +1188,6 @@ export function ContractWizard({
                       coTenantNames={(v.coTenantIds ?? []).map(
                         (id) => tenants.find((t) => t.id === id)?.name ?? "",
                       )}
-                      discounts={
-                        v.initialDiscount && v.initialDiscount.amountFils > 0
-                          ? [
-                              {
-                                fromPeriod: v.initialDiscount.fromPeriod,
-                                toPeriod: v.initialDiscount.toPeriod,
-                                amountFils: v.initialDiscount.amountFils,
-                                reason: v.initialDiscount.reason,
-                              },
-                            ]
-                          : undefined
-                      }
                     />
                   </div>
                 ) : (
