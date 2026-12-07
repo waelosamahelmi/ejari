@@ -4,6 +4,7 @@ import type React from "react";
 import { formatDate, formatPeriod } from "@/domain/dates";
 import { fullPropertyAddress } from "@/domain/property-address";
 import { fromFils, splitDinarFils } from "@/domain/money";
+import type { SlipBreakdown } from "@/domain/slip-breakdown";
 import { tafqeetKWD, wordsEN } from "@/domain/tafqeet";
 import type { UnitType } from "@/domain/types";
 
@@ -19,6 +20,8 @@ export interface PaymentReceiptData {
   ownerName?: string | null;
   periods: string[];
   collectorName: string | null;
+  /** Rent, discount, paid and due behind the covered periods; shown only when a discount applies. */
+  breakdown?: SlipBreakdown | null;
   contract: {
     properties: {
       name: string;
@@ -115,14 +118,14 @@ export async function PaymentReceiptDocument({
         <table className="print-table num ms-auto w-40 text-center text-[11pt]">
           <thead>
             <tr>
-              <th>دينار / KWD</th>
               <th>فلس / Fils</th>
+              <th>دينار / KWD</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td className="font-bold">{dinars.toLocaleString("en")}</td>
               <td className="font-bold">{String(fils).padStart(3, "0")}</td>
+              <td className="font-bold">{dinars.toLocaleString("en")}</td>
             </tr>
           </tbody>
         </table>
@@ -159,6 +162,29 @@ export async function PaymentReceiptDocument({
               </span>
             </>,
           )}
+          {p.breakdown &&
+            p.breakdown.discountFils > 0 &&
+            row(
+              "تفصيل المبلغ",
+              "Breakdown",
+              <span className="num block text-[10pt] leading-6">
+                <span className="block">
+                  الإيجار والرسوم / Charges:{" "}
+                  <strong>{fromFils(p.breakdown.chargesFils)}</strong>
+                  {" · "}الخصم / Discount: <strong>{fromFils(p.breakdown.discountFils)}</strong>
+                  {p.breakdown.otherAdjustmentsFils > 0 && (
+                    <>
+                      {" · "}تسويات / Adjustments:{" "}
+                      <strong>{fromFils(p.breakdown.otherAdjustmentsFils)}</strong>
+                    </>
+                  )}
+                  {" · "}المسدد / Paid: <strong>{fromFils(p.breakdown.paidFils)}</strong>
+                </span>
+                <span className="block">
+                  المتبقي / Remaining: <strong>{fromFils(p.breakdown.dueFils)} KWD</strong>
+                </span>
+              </span>,
+            )}
         </tbody>
       </table>
       <div className="mt-8 flex justify-between text-[11pt]">
