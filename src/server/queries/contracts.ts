@@ -205,6 +205,8 @@ export interface PrintableContract {
   parties: ContractPartyData;
   fileName: string;
   contractNo: string;
+  /** Agreed discounts (initial and temporary), oldest first; empty when none. */
+  discounts: import("@/components/print/contract-document").ContractDiscountLine[];
 }
 
 /** Everything a printed or exported contract needs: the clauses as saved (drafts: as currently rendered), parties and a descriptive file name. */
@@ -254,6 +256,17 @@ export async function loadPrintableContract(db: DB, id: string): Promise<Printab
   const saved = c.rendered_clauses as unknown as RenderedContract | null;
   const rendered =
     !saved || c.status === "draft" ? current : restoreContractPresentation(saved, current);
+  const { data: discountRows } = await db
+    .from("contract_discounts")
+    .select("from_period, to_period, amount_fils, reason")
+    .eq("contract_id", id)
+    .order("from_period");
+  const discounts = (discountRows ?? []).map((d) => ({
+    fromPeriod: d.from_period,
+    toPeriod: d.to_period,
+    amountFils: d.amount_fils,
+    reason: d.reason,
+  }));
   const units = (c.contract_units ?? []).flatMap((u) => {
     const x = u.units as unknown as {
       label: string;
@@ -266,6 +279,7 @@ export async function loadPrintableContract(db: DB, id: string): Promise<Printab
     rendered,
     parties,
     contractNo: c.contract_no,
+    discounts,
     fileName: contractFileName({
       contractNo: c.contract_no,
       propertyName: (c.properties as unknown as { name: string } | null)?.name,
