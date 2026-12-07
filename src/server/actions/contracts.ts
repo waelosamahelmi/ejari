@@ -1366,4 +1366,4 @@ export async function listContractDiscounts(contractId: string) {
     if (error) throw error;
     return data;
   });
-                                     }
+}
