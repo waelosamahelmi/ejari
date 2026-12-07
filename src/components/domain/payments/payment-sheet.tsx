@@ -94,9 +94,12 @@ export function PaymentSheet({
   const [saving, setSaving] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const photoRef = useRef<HTMLInputElement>(null);
+  // One id per opened sheet, so pressing save twice sends the same payment (the server ignores the repeat).
+  const clientIdRef = useRef<string>("");
 
   useEffect(() => {
     if (!open || !contractId) return;
+    clientIdRef.current = crypto.randomUUID();
     setCtx(null);
     setUnavailable(false);
     setReceipt("");
@@ -175,7 +178,7 @@ export function PaymentSheet({
   };
 
   const save = async () => {
-    if (!ctx || !amount) return;
+    if (!ctx || !amount || saving) return;
     setSaving(true);
     const input = {
       contractId: ctx.contractId,
@@ -187,7 +190,7 @@ export function PaymentSheet({
       reference: reference.trim() || null,
       collectedBy: collector,
       notes: notes.trim() || null,
-      clientId: crypto.randomUUID(),
+      clientId: clientIdRef.current || crypto.randomUUID(),
       allocation:
         allocMode === "fifo"
           ? ({ mode: "fifo" } as const)
