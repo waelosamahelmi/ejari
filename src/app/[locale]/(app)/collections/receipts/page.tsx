@@ -83,6 +83,9 @@ export default async function Page({
       propName(a.property_id).localeCompare(propName(b.property_id), "ar") ||
       compareUnitLabels(unitLabelsOf(a), unitLabelsOf(b)),
   );
+  // A collected receipt whose payment was cancelled («إلغاء القيد») no longer counts as collected
+  // (display only; the payment record itself is untouched).
+  const livePaymentIds = new Set(data.ds.payments.map((p) => p.id));
   return (
     <ReceiptPreparation
       period={period}
@@ -91,6 +94,10 @@ export default async function Page({
       properties={data.ds.properties.map((p) => ({ id: p.id, name: p.name }))}
       receipts={(receipts ?? []).map((r) => ({
         ...r,
+        status:
+          r.status === "collected" && r.payment_id && !livePaymentIds.has(r.payment_id)
+            ? "void"
+            : r.status,
         printCount: Number(counts?.find((p) => p.document_id === r.id)?.print_count ?? 0),
       }))}
     />
