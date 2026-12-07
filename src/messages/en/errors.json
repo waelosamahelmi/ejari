@@ -56,6 +56,8 @@
   "overlapping_discount": "A discount already covers part of this range.",
   "discount_period_outside_contract": "The discount range must be within the lease billing period.",
   "payment_period_gap": "Pay earlier months first; choose months in order without skipping an unpaid month.",
+  "advance_not_allowed": "The amount is more than what is due up to this month, so it would pay next month. To pay ahead on purpose, choose the months manually.",
+  "void_breaks_order": "This payment cannot be cancelled while a later month is paid. Cancel the later payment first.",
   "owner_required": "Choose a numbering owner and ensure the property has an owner.",
   "receipt_changed": "The receipt or amount due changed. Void it and prepare a new receipt.",
   "nothing_due": "Nothing is due through the selected month."
