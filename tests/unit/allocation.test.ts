@@ -4,6 +4,8 @@ import {
   AllocationError,
   allocateFIFO,
   assertChronologicalAllocation,
+  assertNoFutureAllocation,
+  assertVoidKeepsOrder,
   allocateManual,
   allocateToPeriods,
   amountDue,
@@ -133,5 +135,37 @@ it("rejects skipping arrears or future months, including partially paid earlier 
   ).not.toThrow();
   expect(() =>
     assertChronologicalAllocation(charges.slice(1), allocateFIFO(100, charges.slice(1))),
+  ).not.toThrow();
+});
+
+it("default collection never pays a month that has not started (second press of pay)", () => {
+  const charges = [ch("a", "2026-12", 240), ch("b", "2027-01", 240)];
+  expect(() =>
+    assertNoFutureAllocation(charges, allocateFIFO(240, charges), "2026-12"),
+  ).not.toThrow();
+  const afterFirstPay = [ch("b", "2027-01", 240)];
+  expect(() =>
+    assertNoFutureAllocation(afterFirstPay, allocateFIFO(240, afterFirstPay), "2026-12"),
+  ).toThrow(/later month/);
+});
+
+it("cancelling an earlier payment is refused while a later month stays paid", () => {
+  const periods = new Map([
+    ["a", "2026-12"],
+    ["b", "2027-01"],
+  ]);
+  expect(() =>
+    assertVoidKeepsOrder(
+      [{ chargeId: "a", amountFils: 240 }],
+      [{ chargeId: "b", amountFils: 240 }],
+      periods,
+    ),
+  ).toThrow(/later month/);
+  expect(() =>
+    assertVoidKeepsOrder(
+      [{ chargeId: "b", amountFils: 240 }],
+      [{ chargeId: "a", amountFils: 240 }],
+      periods,
+    ),
   ).not.toThrow();
 });
