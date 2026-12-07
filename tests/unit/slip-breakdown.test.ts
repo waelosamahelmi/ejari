@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { slipBreakdown } from "@/domain/slip-breakdown";
+import { chargeBreakdown, slipBreakdown } from "@/domain/slip-breakdown";
 import { formatPeriod } from "@/domain/dates";
 
 describe("slipBreakdown", () => {
@@ -49,6 +49,37 @@ describe("slipBreakdown", () => {
   });
   it("returns null instead of a breakdown that does not add up", () => {
     expect(slipBreakdown([ch("a", 100000, 150000, 0)], [], 0)).toBeNull();
+  });
+});
+
+describe("chargeBreakdown (paid receipt)", () => {
+  const ch = (id: string, amount: number, paid: number, adj: number) => ({
+    id,
+    amountFils: amount,
+    allocatedFils: paid,
+    adjustedFils: adj,
+    outstandingFils: Math.max(amount - paid - adj, 0),
+  });
+  it("reports rent, discount and paid on a fully paid month, with nothing due", () => {
+    const b = chargeBreakdown(
+      [ch("a", 300000, 250000, 50000)],
+      [{ chargeId: "a", kind: "discount", amountFils: 50000 }],
+    );
+    expect(b).toEqual({
+      chargesFils: 300000,
+      discountFils: 50000,
+      otherAdjustmentsFils: 0,
+      paidFils: 250000,
+      dueFils: 0,
+    });
+  });
+  it("ignores adjustments on other charges and returns null without charges", () => {
+    const b = chargeBreakdown(
+      [ch("a", 100000, 100000, 0)],
+      [{ chargeId: "other", kind: "discount", amountFils: 99999 }],
+    );
+    expect(b?.discountFils).toBe(0);
+    expect(chargeBreakdown([], [])).toBeNull();
   });
 });
 
