@@ -16,6 +16,7 @@ import {
   ReceiptText,
   RefreshCw,
   TrendingUp,
+  Trash2,
   Upload,
   XOctagon,
 } from "lucide-react";
@@ -48,6 +49,9 @@ import {
   reviseRent,
   addSecurityDeposit,
   cancelSecurityDeposit,
+  checkContractDelete,
+  deleteContract,
+  type ContractDeleteCheck,
   terminateContract,
   uploadSignedContract,
   type TerminationQuote,
@@ -176,6 +180,12 @@ export function ContractDetailView({
   }, [sheet, revFrom, c.revisions, c.monthlyRentFils, c.baseRentFils]);
 
   const [depAmount, setDepAmount] = useState<number | null>(null);
+  const [delOpen, setDelOpen] = useState(false);
+  const [delCheck, setDelCheck] = useState<ContractDeleteCheck | null>(null);
+  const [delError, setDelError] = useState(false);
+  const [delReason, setDelReason] = useState("");
+  const [delNo, setDelNo] = useState("");
+  const [delSure, setDelSure] = useState(false);
   const [depCancel, setDepCancel] = useState(false);
   const [depCancelReason, setDepCancelReason] = useState("");
   const [renTerm, setRenTerm] = useState(c.renewalTermMonths ?? c.termMonths);
@@ -667,6 +677,25 @@ export function ContractDetailView({
                   })
                 }
               />
+              {canManage && c.status !== "draft" && (
+                <ListRow
+                  leading={<Trash2 className="text-red-text size-5" />}
+                  title={t("actions.delete")}
+                  destructive
+                  onClick={() => {
+                    setDelCheck(null);
+                    setDelError(false);
+                    setDelReason("");
+                    setDelNo("");
+                    setDelSure(false);
+                    setDelOpen(true);
+                    void checkContractDelete(c.id).then((r) => {
+                      if (r.ok) setDelCheck(r.data);
+                      else setDelError(true);
+                    });
+                  }}
+                />
+              )}
               {actions.includes("terminate") && (
                 <ListRow
                   leading={
@@ -823,6 +852,87 @@ export function ContractDetailView({
           </Field>
         </div>
       </Sheet>
+
+      <AlertDialog
+        open={delOpen}
+        onOpenChange={setDelOpen}
+        title={
+          delCheck && delCheck.blockers.length
+            ? t("deleteContract.blockedTitle")
+            : t("deleteContract.title")
+        }
+        description={
+          delCheck && !delCheck.blockers.length
+            ? t("deleteContract.intro", { no: delCheck.contractNo })
+            : undefined
+        }
+        confirmLabel={t("deleteContract.confirm")}
+        cancelLabel={tc("actions.cancel")}
+        destructive
+        loading={pending}
+        confirmDisabled={
+          !delCheck ||
+          delCheck.blockers.length > 0 ||
+          !delReason.trim() ||
+          delNo.trim() !== delCheck.contractNo ||
+          !delSure
+        }
+        onConfirm={() =>
+          exec(() => deleteContract(c.id, { reason: delReason, confirmNo: delNo }), {
+            success: t("deleteContract.done"),
+            onSuccess: () => {
+              setDelOpen(false);
+              router.push("/contracts");
+              router.refresh();
+            },
+          })
+        }
+      >
+        {!delCheck && !delError && <p className="text-[14px]">{t("deleteContract.checking")}</p>}
+        {delError && <p className="text-[14px]">{t("deleteContract.checkFailed")}</p>}
+        {delCheck && delCheck.blockers.length > 0 && (
+          <div className="space-y-2 text-[14px]">
+            <p>{t("deleteContract.blockedIntro")}</p>
+            <ul className="list-disc space-y-1 ps-5">
+              {delCheck.blockers.map((b) => (
+                <li key={b}>{t(`deleteContract.blockers.${b}`)}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {delCheck && delCheck.blockers.length === 0 && (
+          <div className="space-y-3 text-[14px]">
+            <p>
+              {t("deleteContract.counts", {
+                charges: delCheck.chargeCount,
+                units: delCheck.unitCount,
+              })}
+            </p>
+            <Textarea
+              aria-label={t("deleteContract.reason")}
+              placeholder={t("deleteContract.reason")}
+              rows={2}
+              value={delReason}
+              onChange={(e) => setDelReason(e.target.value)}
+            />
+            <Input
+              aria-label={t("deleteContract.typeNo", { no: delCheck.contractNo })}
+              placeholder={t("deleteContract.typeNo", { no: delCheck.contractNo })}
+              value={delNo}
+              onChange={(e) => setDelNo(e.target.value)}
+            />
+            <label className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-1 size-4"
+                checked={delSure}
+                onChange={(e) => setDelSure(e.target.checked)}
+              />
+              <span>{t("deleteContract.confirmBox")}</span>
+            </label>
+          </div>
+        )}
+      </AlertDialog>
 
       <AlertDialog
         open={depCancel}
@@ -1073,7 +1183,9 @@ export function ContractDetailView({
               {dueOn && (
                 <ListRow
                   title={t("terminate.dueTotal")}
-                  trailing={<span className="num font-semibold text-red-text">{money(dueTotal)}</span>}
+                  trailing={
+                    <span className="num text-red-text font-semibold">{money(dueTotal)}</span>
+                  }
                 />
               )}
               {dueOn && (
