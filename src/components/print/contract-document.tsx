@@ -1,19 +1,9 @@
 import type { ContractTextPart, RenderedContract } from "@/domain/templates";
-import { formatPeriod } from "@/domain/dates";
-import { fromFils } from "@/domain/money";
 import { cn } from "@/lib/utils";
 
 import { DOC_LABELS_AR } from "./contract-labels";
 
 export { DOC_LABELS_AR };
-
-/** One agreed contract discount (initial or temporary), shown as a note under the contract. */
-export interface ContractDiscountLine {
-  fromPeriod: string;
-  toPeriod: string | null;
-  amountFils: number;
-  reason: string;
-}
 
 /**
  * A4 contract layout (§8.3): centered 26pt title, preamble, numbered clauses
@@ -26,7 +16,6 @@ export function ContractDocument({
   tenantName,
   coTenantNames = [],
   className,
-  discounts,
   labels,
 }: {
   rendered: RenderedContract;
@@ -34,8 +23,6 @@ export function ContractDocument({
   tenantName: string;
   coTenantNames?: string[];
   className?: string;
-  /** Agreed discounts, printed as a note below the signatures; omitted when there are none. */
-  discounts?: ContractDiscountLine[];
   labels?: { party1: string; party2: string; name: string; signature: string; contractNo: string };
 }) {
   const l = labels ?? DOC_LABELS_AR;
@@ -102,21 +89,6 @@ export function ContractDocument({
           </div>
         ))}
       </section>
-      {discounts && discounts.length > 0 && (
-        <footer className="mt-8 border-t border-dashed border-neutral-500 pt-3 text-[10.5pt] leading-7">
-          <p className="font-semibold">ملاحظة — خصم متفق عليه:</p>
-          <ul className="list-inside list-disc">
-            {discounts.map((d, i) => (
-              <li key={i}>
-                خصم قدره <span className="num font-semibold">{fromFils(d.amountFils)}</span> دينار
-                شهريًا، من {formatPeriod(d.fromPeriod, "ar")}{" "}
-                {d.toPeriod ? `إلى ${formatPeriod(d.toPeriod, "ar")}` : "بدون تاريخ انتهاء"}
-                {d.reason ? ` — ${d.reason}` : ""}.
-              </li>
-            ))}
-          </ul>
-        </footer>
-      )}
     </article>
   );
 }
