@@ -11,6 +11,7 @@ import {
   canDeleteContract,
   contractDeleteBlockers,
   type ContractDeleteFacts,
+  type ContractWipeFacts,
   type DeleteBlocker,
 } from "@/domain/contract-delete";
 import { can } from "@/lib/permissions";
@@ -1169,9 +1170,8 @@ export async function duplicateContract(id: string) {
 export interface ContractDeleteCheck {
   contractNo: string;
   blockers: DeleteBlocker[];
-  /** Unpaid generated charges that would be removed with the contract. */
-  chargeCount: number;
-  unitCount: number;
+  /** Everything the wipe removes: payments, receipts, deposit, charges, unit links. */
+  wipe: ContractWipeFacts;
 }
 
 /**
@@ -1188,10 +1188,23 @@ async function loadDeleteFacts(orgId: string, id: string) {
     .maybeSingle();
   if (!c) throw new ActionError("notFound");
   const head = { count: "exact", head: true } as const;
-  const [pay, rec, adj, disc, legal, ren, clr, charges, units] = await Promise.all([
+  const [pay, payRows, rec, recRows, disc, legal, ren, clr, charges, units] = await Promise.all([
     admin.from("payments").select("id", head).eq("contract_id", id).eq("org_id", orgId),
+    admin
+      .from("payments")
+      .select("amount_fils, voided, receipt_no")
+      .eq("contract_id", id)
+      .eq("org_id", orgId)
+      .order("created_at", { ascending: false })
+      .limit(500),
     admin.from("collection_receipts").select("id", head).eq("contract_id", id).eq("org_id", orgId),
-    admin.from("adjustments").select("id", head).eq("contract_id", id).eq("org_id", orgId),
+    admin
+      .from("collection_receipts")
+      .select("document_no, amount_fils, status")
+      .eq("contract_id", id)
+      .eq("org_id", orgId)
+      .order("created_at", { ascending: false })
+      .limit(500),
     admin.from("contract_discounts").select("id", head).eq("contract_id", id).eq("org_id", orgId),
     admin.from("legal_cases").select("id", head).eq("contract_id", id).eq("org_id", orgId),
     admin.from("contracts").select("id", head).eq("renewed_from_id", id).eq("org_id", orgId),
@@ -1204,73 +1217,88 @@ async function loadDeleteFacts(orgId: string, id: string) {
       .limit(5000),
     admin.from("contract_units").select("id", head).eq("contract_id", id).eq("org_id", orgId),
   ]);
-  for (const r of [pay, rec, adj, disc, legal, ren, clr, charges, units])
+  for (const r of [pay, payRows, rec, recRows, disc, legal, ren, clr, charges, units])
     if (r.error) throw r.error;
   const chargeRows = charges.data ?? [];
-  // Allocations hang off charges; check by charge id in chunks (no payment means none, but verify).
-  let allocations = 0;
-  for (let i = 0; i < chargeRows.length; i += 200) {
-    const ids = chargeRows.slice(i, i + 200).map((r) => r.id);
-    const a = await admin
-      .from("payment_allocations")
-      .select("id", head)
-      .in("charge_id", ids)
-      .eq("org_id", orgId);
-    if (a.error) throw a.error;
-    allocations += a.count ?? 0;
-  }
+  const paymentRows = payRows.data ?? [];
+  const receiptRows = recRows.data ?? [];
   const facts: ContractDeleteFacts = {
-    status: c.status,
-    securityDepositFils: Number(c.security_deposit_fils),
-    depositStatus: c.deposit_status,
+    status: c.status as string,
+    legalCases: legal.count ?? 0,
+    renewals: ren.count ?? 0,
+  };
+  const wipe: ContractWipeFacts = {
     payments: pay.count ?? 0,
+    paymentsFils: paymentRows
+      .filter((p) => !p.voided)
+      .reduce((a, p) => a + Number(p.amount_fils), 0),
     collectionReceipts: rec.count ?? 0,
-    allocations,
-    adjustments: adj.count ?? 0,
+    receiptsFils: receiptRows
+      .filter((r) => r.status !== "void")
+      .reduce((a, r) => a + Number(r.amount_fils), 0),
     discounts: disc.count ?? 0,
     manualCharges: chargeRows.filter(
       (r) => !(AUTO_CHARGE_KINDS as readonly string[]).includes(r.kind),
     ).length,
-    legalCases: legal.count ?? 0,
-    renewals: ren.count ?? 0,
+    securityDepositFils: Number(c.security_deposit_fils),
     clearances: clr.count ?? 0,
+    charges: charges.count ?? chargeRows.length,
+    units: units.count ?? 0,
   };
-  if ((charges.count ?? 0) > chargeRows.length) facts.manualCharges += 1; // too many to verify: refuse
+  if ((charges.count ?? 0) > chargeRows.length) wipe.manualCharges += 1; // too many to verify: warn
   return {
     facts,
+    wipe,
     contractNo: c.contract_no as string,
-    chargeCount: chargeRows.length,
-    unitCount: units.count ?? 0,
+    paymentsSample: paymentRows.slice(0, 50),
+    receiptsSample: receiptRows.slice(0, 50),
   };
 }
 
-/** For the confirmation sheet: can this contract be deleted, and if not, why. */
+/** For the confirmation sheet: can this contract be deleted, and exactly what the wipe removes. */
 export async function checkContractDelete(id: string) {
   return run(async (): Promise<ContractDeleteCheck> => {
     const ctx = await requireActionContext("void_payment");
     if (!can(ctx.role, "manage_contracts")) throw new ActionError("forbidden");
-    const { facts, contractNo, chargeCount, unitCount } = await loadDeleteFacts(ctx.orgId, id);
-    return { contractNo, blockers: contractDeleteBlockers(facts), chargeCount, unitCount };
+    const { facts, wipe, contractNo } = await loadDeleteFacts(ctx.orgId, id);
+    return { contractNo, blockers: contractDeleteBlockers(facts), wipe };
   });
 }
 
 /**
- * Delete a contract entered by mistake, as if it never existed. Only when it has no financial
- * movement at all (see domain/contract-delete). Same permission level as voiding payments.
- * One DELETE statement = one transaction: the unpaid generated charges, unit links (so the unit
- * becomes vacant again, status is derived), rent revisions all cascade; tables that must keep
- * records (payments, receipts, discounts, legal cases, renewals) have no cascade, so the database
- * itself refuses the delete if anything appeared after the re-check. The row-level audit trigger
- * records the contract and every cascaded charge; one explicit entry adds who/why.
+ * Delete a contract and wipe every transaction that happened on it, as if it never existed
+ * (مسح العقد): payments, collection receipts, discounts, deposit, charges and adjustments all
+ * go with it. Only hard blockers remain (legal case, renewal, draft) — see
+ * domain/contract-delete. Same permission level as voiding payments.
+ *
+ * Order matters: receipts reference payments, payments block the contract delete, discounts
+ * block it too; the rest (charges, allocations, adjustments, unit links, rent revisions,
+ * clearances) cascades with the contract row, so the database itself refuses the delete if a
+ * legal case or renewal appeared after the re-check. Payments / receipts / discounts have no
+ * manager delete policy (void-only by design), so they are wiped with the service role, still
+ * scoped to the caller's org. The row-level audit trigger records the contract and every
+ * cascaded row; one explicit entry adds who/why plus a snapshot of the wiped money records.
  */
 export async function deleteContract(id: string, input: { reason: string; confirmNo: string }) {
   return run(async () => {
     const ctx = await requireActionContext("void_payment");
     if (!can(ctx.role, "manage_contracts")) throw new ActionError("forbidden");
     const reason = z.string().trim().min(1).max(500).parse(input.reason);
-    const { facts, contractNo, chargeCount, unitCount } = await loadDeleteFacts(ctx.orgId, id);
+    const { facts, wipe, contractNo, paymentsSample, receiptsSample } = await loadDeleteFacts(
+      ctx.orgId,
+      id,
+    );
     if (input.confirmNo.trim() !== contractNo) throw new ActionError("validation");
     if (!canDeleteContract(facts)) throw new ActionError("contract_has_records");
+    const admin = supabaseAdmin();
+    for (const table of ["collection_receipts", "payments", "contract_discounts"] as const) {
+      const { error } = await admin
+        .from(table)
+        .delete()
+        .eq("contract_id", id)
+        .eq("org_id", ctx.orgId);
+      if (error) throw error;
+    }
     const db = await supabaseServer();
     const { data: del, error } = await db
       .from("contracts")
@@ -1291,9 +1319,10 @@ export async function deleteContract(id: string, input: { reason: string; confir
         before: {
           contract_no: contractNo,
           status: facts.status,
-          charges_removed: chargeCount,
-          units_freed: unitCount,
-        },
+          wipe: { ...wipe },
+          payments: paymentsSample.map((p) => ({ ...p })),
+          receipts: receiptsSample.map((r) => ({ ...r })),
+        } as never,
         after: { reason },
       });
     if (auditError) console.error("[audit] contract_delete note failed", auditError);

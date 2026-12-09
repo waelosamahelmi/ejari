@@ -193,7 +193,7 @@
     "addDeposit": "Add security deposit",
     "revise": "Revise rent",
     "renew": "Renew",
-    "terminate": "Terminate",
+    "terminate": "Cancel contract",
     "upload": "Upload signed copy",
     "duplicate": "Duplicate",
     "edit": "Continue draft",
@@ -201,7 +201,7 @@
     "end": "End contract",
     "deleteDraft": "Delete draft",
     "cancelDeposit": "Cancel security deposit",
-    "delete": "Delete contract (entered by mistake)"
+    "delete": "Delete contract"
   },
   "notice": {
     "title": "Record notice to vacate",
@@ -299,28 +299,30 @@
   },
   "deleteContract": {
     "title": "Delete contract",
-    "intro": "This removes contract {no} completely, as if it was never entered: its unpaid generated charges are removed and the unit becomes free again. It cannot be undone. Who deleted it and why is kept in the audit log.",
-    "counts": "{charges} unpaid charge(s) and {units} unit link(s) will be removed.",
+    "intro": "Contract {no} and everything that happened on it will be permanently wiped, as if it never existed. This cannot be undone. Who deleted it, why, and what was removed stays in the audit log.",
+    "wipeTitle": "Wiped with the contract:",
+    "wipe": {
+      "payments": "{count} payment(s), total {amount}",
+      "receipts": "{count} collection receipt(s) / slip(s), total {amount}",
+      "deposit": "The security deposit of {amount}",
+      "discounts": "{count} rent discount(s)",
+      "manualCharges": "{count} manually added charge(s) / fine(s)",
+      "clearance": "Its issued clearance",
+      "charges": "{count} generated charge(s)",
+      "units": "{count} unit link(s) (the unit becomes vacant)"
+    },
     "reason": "Reason (required)",
     "typeNo": "Type the contract number {no} to confirm",
-    "confirmBox": "I understand this contract and its charges will be permanently deleted.",
+    "confirmBox": "I understand this contract and all its transactions will be permanently wiped and cannot be recovered.",
     "confirm": "Delete permanently",
-    "done": "Contract deleted",
+    "done": "Contract and everything on it deleted",
     "checking": "Checking...",
     "blockedTitle": "This contract can't be deleted",
-    "blockedIntro": "Deleting is only for a contract entered by mistake that never had any money movement. This one has records that must be kept, so use «Terminate» instead:",
+    "blockedIntro": "This contract is tied to records that must not be lost:",
     "blockers": {
-      "status": "Its status doesn't allow deletion (drafts have their own delete; terminated and renewed contracts are kept).",
-      "payments": "It has payments (including cancelled ones).",
-      "receipts": "It has collection receipts or slips.",
-      "allocations": "Payments are allocated to its charges.",
-      "adjustments": "It has adjustments, waivers or discounts applied.",
-      "discounts": "It has rent discounts.",
-      "manualCharges": "It has manually added charges or penalties.",
-      "deposit": "It has a security deposit. If it was entered by mistake, cancel the deposit first.",
+      "status": "Its status doesn't allow deletion (drafts are deleted from their own screen; a renewed contract belongs to its successor).",
       "legal": "It has a legal case.",
-      "renewal": "It was renewed into another contract.",
-      "clearance": "A clearance was issued for it."
+      "renewal": "It was renewed into another contract."
     },
     "checkFailed": "Couldn't check this contract. Try again."
   }

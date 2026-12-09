@@ -902,12 +902,43 @@ export function ContractDetailView({
         )}
         {delCheck && delCheck.blockers.length === 0 && (
           <div className="space-y-3 text-[14px]">
-            <p>
-              {t("deleteContract.counts", {
-                charges: delCheck.chargeCount,
-                units: delCheck.unitCount,
-              })}
-            </p>
+            <p className="font-semibold">{t("deleteContract.wipeTitle")}</p>
+            <ul className="list-disc space-y-1 ps-5">
+              {delCheck.wipe.payments > 0 && (
+                <li>
+                  {t("deleteContract.wipe.payments", {
+                    count: delCheck.wipe.payments,
+                    amount: money(delCheck.wipe.paymentsFils),
+                  })}
+                </li>
+              )}
+              {delCheck.wipe.collectionReceipts > 0 && (
+                <li>
+                  {t("deleteContract.wipe.receipts", {
+                    count: delCheck.wipe.collectionReceipts,
+                    amount: money(delCheck.wipe.receiptsFils),
+                  })}
+                </li>
+              )}
+              {delCheck.wipe.securityDepositFils > 0 && (
+                <li>
+                  {t("deleteContract.wipe.deposit", {
+                    amount: money(delCheck.wipe.securityDepositFils),
+                  })}
+                </li>
+              )}
+              {delCheck.wipe.discounts > 0 && (
+                <li>{t("deleteContract.wipe.discounts", { count: delCheck.wipe.discounts })}</li>
+              )}
+              {delCheck.wipe.manualCharges > 0 && (
+                <li>
+                  {t("deleteContract.wipe.manualCharges", { count: delCheck.wipe.manualCharges })}
+                </li>
+              )}
+              {delCheck.wipe.clearances > 0 && <li>{t("deleteContract.wipe.clearance")}</li>}
+              <li>{t("deleteContract.wipe.charges", { count: delCheck.wipe.charges })}</li>
+              <li>{t("deleteContract.wipe.units", { count: delCheck.wipe.units })}</li>
+            </ul>
             <Textarea
               aria-label={t("deleteContract.reason")}
               placeholder={t("deleteContract.reason")}

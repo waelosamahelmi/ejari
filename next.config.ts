@@ -41,6 +41,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   experimental: {
+    cpus: 1,
+    workerThreads: false,
     serverActions: { bodySizeLimit: "10mb" },
     // Keep client-side router cache between navigations so moving back/forward is instant.
     staleTimes: { dynamic: 30, static: 300 },

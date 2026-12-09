@@ -151,3 +151,10 @@
 - Fix print dimensions at print-media specificity; do not shrink the entire statement to fit arbitrary data on one page. Compact normal statements fit A4 landscape, while larger content paginates naturally with one final grand total.
 
 - Hosted Supabase did not inherit the local default table grants. Apply explicit SELECT grants to authenticated document readers, service-role maintenance grants, and revoke direct client writes/sequence access. Reload the API schema cache and verify the hosted tables/view before publishing. Both migrations preserved existing business row counts; anonymous reads of the new document/audit tables are denied.
+
+## 2026-12-10 — Delete contract wipes all linked transactions; build gate on 2GB sandbox
+
+- Client (via Wael, WhatsApp voice notes Dec 9): contracts get two options — cancel (إلغاء) or delete (مسح); delete wipes every transaction on the contract (rent, deposit, expenses, receipts) as if nothing happened; plus a reverse for any recorded payment/expense (already covered by void/cancel actions).
+- Contract delete reworked: hard blockers reduced to legal case / renewal / draft (DB-enforced); payments, receipts, discounts, deposit, charges now wipe with the contract. Wipe order: collection_receipts, payments, contract_discounts (service role, org-scoped; no manager delete policies exist by design), then the contract row via the user client (cascades charges, allocations, adjustments, units, revisions, clearances). Confirmation sheet lists every wiped item with totals; audit entry snapshots wiped money records.
+- Buttons renamed to match the client words: «إلغاء العقد» (terminate) and «مسح العقد» (delete).
+- Gate: typecheck, lint, 392 unit tests green. `pnpm build` cannot complete in this sandbox (2GB RAM, OOM-killed during webpack compile even with 1 worker) — same limitation as the Dec 7 session; Vercel runs the real build on push.

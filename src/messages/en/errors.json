@@ -61,5 +61,5 @@
   "owner_required": "Choose a numbering owner and ensure the property has an owner.",
   "receipt_changed": "The receipt or amount due changed. Void it and prepare a new receipt.",
   "nothing_due": "Nothing is due through the selected month.",
-  "contract_has_records": "This contract has records that must be kept and can't be deleted. Use Terminate."
+  "contract_has_records": "This contract cannot be deleted: it has a legal case or was renewed into another contract."
 }
