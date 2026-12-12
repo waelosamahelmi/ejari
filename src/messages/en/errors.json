@@ -61,5 +61,6 @@
   "owner_required": "Choose a numbering owner and ensure the property has an owner.",
   "receipt_changed": "The receipt or amount due changed. Void it and prepare a new receipt.",
   "nothing_due": "Nothing is due through the selected month.",
+  "contract_delete_paused": "Permanent deletion of non-draft contracts is temporarily paused to protect financial records. If you need to end a lease, use Cancel contract to keep its records.",
   "contract_has_records": "This contract cannot be deleted: it has a legal case or was renewed into another contract."
 }
